@@ -25,6 +25,7 @@ export const ESTRUTURAS = {
   painel_liso: "Painel decorativo liso",
   painel_ripado: "Painel decorativo ripado",
   so_metalon: "Só metalon / outros (sem MDF)",
+  valor_fixo: "Serviço / valor fechado (sem cálculo)",
 };
 
 export const DOBRADICAS = {
@@ -75,6 +76,7 @@ export const PRECOS_PADRAO = {
   ],
   pinturaMetalonPorMetro: 0,
   perdaPercent: 10,
+  whatsappModo: "web",
   maoDeObra: { modo: "nenhum", valor: 0 }, // nenhum | por_chapa | percentual
   margemPercent: 150, // 150% = multiplicar o custo por 2,5 (igual ao app antigo)
   empresa: {
@@ -88,10 +90,12 @@ export const PRECOS_PADRAO = {
     prazoDias: 60,
     validadeDias: 15,
     parcelas: 12,
+    modoPdf: "ambiente", // ambiente | item
     observacoes: [
       "Produção 100% sob medida, conforme projeto aprovado junto ao cliente.",
-      "Ferragens de excelente qualidade, selecionadas para durabilidade e perfeito funcionamento.",
-      "Transporte e instalação inclusos no valor apresentado.",
+      "Orçamento já contendo espelho e iluminação em led. **( Se constar no projeto inicial )**",
+      "Ferragens de excelente qualidade, selecionadas para durabilidade e perfeito funcionamento",
+      "Transporte e instalação inclusos no valor apresentado",
     ],
   },
 };
@@ -156,6 +160,7 @@ export function novaPeca(id, precos = PRECOS_PADRAO) {
     pintarMetalon: true,
     outros: [], // [{ descricao, valor }]
     observacaoInterna: "",
+    precoManual: 0, // valor de venda fechado (total da linha); 0 = calcular
   };
 }
 
@@ -216,7 +221,7 @@ export function listarPecas(m) {
   };
   const L = n(m.largura), A = n(m.altura), P = n(m.profundidade), t = n(m.espessura) || 1.5;
 
-  if (m.estrutura === "so_metalon") return pecas;
+  if (m.estrutura === "so_metalon" || m.estrutura === "valor_fixo") return pecas;
 
   if (m.estrutura === "painel_liso" || m.estrutura === "painel_ripado") {
     add("Painel (base)", L, A, 1, "estrutural");
@@ -261,7 +266,7 @@ export function listarPecas(m) {
 // Fita de borda (metros) de UMA unidade
 export function metrosFita(m) {
   const L = n(m.largura), A = n(m.altura), t = n(m.espessura) || 1.5;
-  if (m.estrutura === "so_metalon") return 0;
+  if (m.estrutura === "so_metalon" || m.estrutura === "valor_fixo") return 0;
   if (m.estrutura !== "caixaria") {
     let cm = 2 * (L + A);
     if (m.estrutura === "painel_ripado") cm += 2 * (A + n(m.ripaLargura)) * contarRipas(m);
@@ -394,11 +399,9 @@ export function calcularOrcamento(orc, precosRaw) {
   const custosExtras = Object.keys(CUSTOS_ORCAMENTO).reduce((s, k) => s + n(extras[k]), 0);
   const custoTotal = custoMaterial + maoDeObra + custosExtras;
   const margem = orc.margemPercent ?? precos.margemPercent;
-  const precoBruto = custoTotal * (1 + n(margem) / 100);
-  const desconto = n(orc.desconto);
-  const precoFinal = Math.max(precoBruto - desconto, 0);
+  const margemF = 1 + n(margem) / 100;
 
-  // Rateio: custo de cada peça (chapas e metalon proporcionais à área/metros usados)
+  // Custo de cada peça (chapas e metalon rateados pela área/metros que ela usa)
   const custoPorPeca = levs.map((l) => {
     let c = l.custoDireto;
     for (const [id, a] of Object.entries(l.area)) {
@@ -411,12 +414,39 @@ export function calcularOrcamento(orc, precosRaw) {
     }
     return c;
   });
-  const somaPecas = custoPorPeca.reduce((s, v) => s + v, 0);
-  const fator = precoBruto > 0 ? precoFinal / precoBruto : 0;
-  const precoPorPeca = custoPorPeca.map((c, i) => {
-    const share = somaPecas > 0 ? c / somaPecas : 1 / (pecas.length || 1);
-    return (c + share * (maoDeObra + custosExtras)) * (1 + n(margem) / 100) * fator;
+
+  // Preço de cada peça: valor fechado (se tiver) ou custo + rateio de mão de obra/extras + margem
+  const manual = pecas.map((p) => p.estrutura === "valor_fixo" || n(p.precoManual) > 0);
+  const custoAuto = custoPorPeca.reduce((s, c, i) => s + (manual[i] ? 0 : c), 0);
+  const nAuto = manual.filter((x) => !x).length;
+  const rateio = maoDeObra + custosExtras;
+  const precoPorPeca = pecas.map((p, i) => {
+    if (manual[i]) return n(p.precoManual) + (nAuto === 0 ? (rateio * margemF) / pecas.length : 0);
+    const share = custoAuto > 0 ? custoPorPeca[i] / custoAuto : 1 / nAuto;
+    return (custoPorPeca[i] + share * rateio) * margemF;
   });
+
+  // Agrupa por ambiente (permite valor fechado por ambiente)
+  const ajustes = orc.valorAmbiente || {};
+  const grupos = [];
+  const idx = {};
+  pecas.forEach((p, i) => {
+    const nome = String(p.ambiente || "").trim();
+    const chave = chaveAmbiente(nome);
+    if (!(chave in idx)) { idx[chave] = grupos.length; grupos.push({ chave, nome, itens: [], calculado: 0, valor: 0, ajustado: false }); }
+    const g = grupos[idx[chave]];
+    g.itens.push(i);
+    g.calculado += precoPorPeca[i];
+  });
+  for (const g of grupos) {
+    const v = n(ajustes[g.chave]);
+    g.ajustado = v > 0;
+    g.valor = g.ajustado ? v : g.calculado;
+    if (g.ajustado && g.calculado > 0) for (const i of g.itens) precoPorPeca[i] *= g.valor / g.calculado;
+  }
+  const precoBruto = grupos.reduce((s, g) => s + g.valor, 0);
+  const desconto = n(orc.desconto);
+  const precoFinal = Math.max(precoBruto - desconto, 0);
 
   const soma = (k) => levs.reduce((s, l) => s + l[k], 0);
   const avisos = [];
@@ -438,11 +468,24 @@ export function calcularOrcamento(orc, precosRaw) {
     custoChapas, custoMetalon, custoFerragens: custoDireto, custoMaterial, maoDeObra, custosExtras, custoTotal,
     margemPercent: n(margem), precoBruto, desconto, precoFinal, lucro: precoFinal - custoTotal,
     multiplicadorSobreMaterial: custoMaterial > 0 ? precoFinal / custoMaterial : 0,
-    custoPorPeca, precoPorPeca, avisos: [...new Set(avisos)],
+    custoPorPeca, precoPorPeca, grupos, avisos: [...new Set(avisos)],
   };
 }
 
+export function chaveAmbiente(nome) {
+  return String(nome || "").trim().toLowerCase().replace(/\./g, "");
+}
+
+// Nome curto do item (sem o "Ambiente — " na frente)
+export function nomeItem(p) {
+  let nome = String(p.nome || "").trim();
+  const amb = String(p.ambiente || "").trim();
+  if (amb && nome.toLowerCase().startsWith(amb.toLowerCase())) nome = nome.slice(amb.length).replace(/^\s*[—–-]\s*/, "");
+  return nome || TIPOS_MOVEL[p.tipo] || "Item";
+}
+
 export function descricaoTecnica(p, precos) {
+  if (p.estrutura === "valor_fixo") return p.descricao || "Valor fechado";
   const partes = [];
   const L = n(p.largura), A = n(p.altura), P = n(p.profundidade);
   partes.push(p.estrutura === "caixaria" ? `${L} × ${A} × ${P} cm (L × A × P)` : `${L} × ${A} cm`);

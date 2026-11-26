@@ -1,119 +1,196 @@
-// Gera o orçamento para o cliente (abre em nova aba e chama "Imprimir / Salvar como PDF")
-import { calcularOrcamento, descricaoTecnica, moeda, normalizarPrecos, TIPOS_MOVEL } from "./calc.js";
+// Gera o orçamento para o cliente no layout Macena (mesmo visual dos PDFs da empresa)
+import { calcularOrcamento, descricaoTecnica, moeda, normalizarPrecos, nomeItem } from "./calc.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const data = (d = new Date()) => d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
+const negrito = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+const hoje = () => new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
 
 export function condicoesDoOrcamento(orc, precos) {
   const p = normalizarPrecos(precos).pdf;
   const c = orc.condicoes || {};
   return {
+    modoPdf: c.modoPdf ?? p.modoPdf ?? "ambiente",
+    entradaModo: c.entradaModo ?? "percentual",
     entradaPercent: c.entradaPercent ?? p.entradaPercent,
+    entradaValor: c.entradaValor ?? 0,
     prazoDias: c.prazoDias ?? p.prazoDias,
+    prazoTexto: c.prazoTexto ?? "",
     validadeDias: c.validadeDias ?? p.validadeDias,
     parcelas: c.parcelas ?? p.parcelas,
     observacoes: Array.isArray(c.observacoes) ? c.observacoes : p.observacoes,
-    mostrarValorItens: c.mostrarValorItens ?? false,
-    mostrarFotos: c.mostrarFotos ?? true,
+    mostrarDetalhes: c.mostrarDetalhes ?? false,
+    mostrarFotos: c.mostrarFotos ?? false,
+    valorAmbiente: c.valorAmbiente || {},
+  };
+}
+
+export function calcularDoOrcamento(orc, precos) {
+  const pr = normalizarPrecos(precos);
+  return calcularOrcamento({
+    pecas: orc.pecas, custos: orc.custos, margemPercent: orc.margem_percent ?? pr.margemPercent,
+    desconto: orc.desconto, valorAmbiente: orc.condicoes?.valorAmbiente,
+  }, pr);
+}
+
+export function pagamento(orc, precos, total) {
+  const cond = condicoesDoOrcamento(orc, precos);
+  const fixo = cond.entradaModo === "valor";
+  const entrada = fixo ? Math.min(+cond.entradaValor || 0, total) : total * ((+cond.entradaPercent || 0) / 100);
+  return {
+    entrada, restante: total - entrada, fixo,
+    rotEntrada: fixo ? "ENTRADA" : `ENTRADA · ${cond.entradaPercent}%`,
+    rotEntrega: fixo ? "ENTREGA" : `ENTREGA · ${100 - cond.entradaPercent}%`,
+    prazo: (cond.prazoTexto || "").trim() || `${cond.prazoDias} dias após a confirmação do pagamento da entrada`,
   };
 }
 
 export function montarHtmlPdf(orc, precosRaw) {
   const precos = normalizarPrecos(precosRaw);
-  const r = calcularOrcamento({ pecas: orc.pecas, custos: orc.custos, margemPercent: orc.margem_percent, desconto: orc.desconto }, precos);
+  const r = calcularDoOrcamento(orc, precos);
   const cond = condicoesDoOrcamento(orc, precos);
-  cond.mostrarFotos = cond.mostrarFotos && r.pecas.some((p) => p.fotos?.length);
+  const pg = pagamento(orc, precos, r.precoFinal);
   const emp = precos.empresa;
-  const entrada = r.precoFinal * (cond.entradaPercent / 100);
-  const restante = r.precoFinal - entrada;
-  const cor = "#8B3510";
+  const porItem = cond.modoPdf === "item";
+  const logo = emp.logoUrl || new URL("logo-macena.png", document.baseURI).href;
 
-  const linhas = r.pecas.map((p, i) => {
-    const titulo = p.nome || [p.ambiente, TIPOS_MOVEL[p.tipo]].filter(Boolean).join(" — ");
-    const qtd = Math.max(1, +p.quantidade || 1);
-    const foto = cond.mostrarFotos && p.fotos?.[0] ? `<img src="${esc(p.fotos[0])}" style="width:110px;height:82px;object-fit:cover;border-radius:4px;border:1px solid #e5e5e5;">` : "";
-    return `<tr style="background:${i % 2 ? "#F9F9F9" : "#fff"};border-bottom:1px solid #eee;page-break-inside:avoid;">
-      <td style="padding:10px 8px;vertical-align:top;color:#999;width:28px;">${String(i + 1).padStart(2, "0")}</td>
-      ${cond.mostrarFotos ? `<td style="padding:10px 8px;vertical-align:top;width:120px;">${foto}</td>` : ""}
-      <td style="padding:10px 8px;vertical-align:top;">
-        <div style="font-size:12px;font-weight:bold;color:#222;margin-bottom:3px;">${esc(titulo)}${qtd > 1 ? ` <span style="color:${cor}">(${qtd} un.)</span>` : ""}</div>
-        ${p.descricao ? `<div style="font-size:11px;color:#444;margin-bottom:3px;">${esc(p.descricao)}</div>` : ""}
-        <div style="font-size:10px;color:#777;">${esc(descricaoTecnica(p, precos))}</div>
-      </td>
-      ${cond.mostrarValorItens ? `<td style="padding:10px 8px;vertical-align:top;text-align:right;white-space:nowrap;font-weight:bold;">${moeda(r.precoPorPeca[i])}</td>` : ""}
-    </tr>`;
-  }).join("");
+  const linhaItem = (i) => {
+    const p = r.pecas[i];
+    const q = Math.max(1, +p.quantidade || 1);
+    const det = cond.mostrarDetalhes ? [p.estrutura !== "valor_fixo" ? p.descricao : "", descricaoTecnica(p, precos)].filter(Boolean).join(" · ") : "";
+    const foto = cond.mostrarFotos && p.fotos?.[0] ? `<img class="foto" src="${esc(p.fotos[0])}" alt="">` : "";
+    return `<div class="item">${foto}<div class="nome">${esc(nomeItem(p))}${q > 1 ? ` (${q} un.)` : ""}${det ? `<div class="det">${esc(det)}</div>` : ""}</div>
+      ${porItem && r.precoPorPeca[i] >= 0.005 ? `<div class="preco">${moeda(r.precoPorPeca[i])}</div>` : ""}</div>`;
+  };
 
-  const logo = emp.logoUrl
-    ? `<img src="${esc(emp.logoUrl)}" style="height:56px;width:auto;">`
-    : `<div style="font-size:22px;font-weight:800;letter-spacing:2px;color:${cor};">MACENA</div><div style="font-size:9px;letter-spacing:3px;color:#666;">MÓVEIS PLANEJADOS</div>`;
+  const blocos = r.grupos.map((g) => {
+    const cab = g.nome ? `<div class="grupo">${esc(g.nome.toUpperCase())}</div>` : "";
+    const itens = g.itens.map(linhaItem).join("");
+    const sub = !porItem ? `<div class="subtotal"><span>VALOR TOTAL ${g.nome ? artigo(g.nome) + esc(g.nome.toUpperCase()) : "DOS ITENS"}</span><b>${moeda(g.valor)}</b></div>` : "";
+    return `<div class="bloco">${cab}${itens}${sub}</div>`;
+  }).join("") || `<div class="item"><div class="nome" style="color:#999">Nenhum item adicionado</div></div>`;
 
-  const obs = [...cond.observacoes.filter((o) => o.trim()), `Proposta válida por ${cond.validadeDias} dias a partir da data de emissão.`]
-    .map((o) => `<tr><td style="color:${cor};font-size:14px;padding-right:8px;vertical-align:top;">&#10003;</td><td style="font-size:11px;padding-bottom:6px;line-height:1.5;">${esc(o)}</td></tr>`).join("");
-
-  const caixa = (t, v, s) => `<td style="width:32%;vertical-align:top;border:1px solid #e0e0e0;border-top:3px solid #C0521A;padding:12px;">
-    <div style="font-size:10px;color:#888;font-weight:bold;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;">${t}</div>
-    <div style="font-size:19px;font-weight:bold;color:#222;margin-bottom:4px;">${v}</div><div style="font-size:10px;color:#666;">${s}</div></td>`;
+  const obs = [...cond.observacoes.map((o) => String(o).trim()).filter((o) => o && !/proposta v[aá]lida/i.test(o)),
+    `Proposta válida por ${cond.validadeDias} dias a partir da data de emissão`]
+    .map((o) => `<div class="obs"><span class="ck">✔️</span>${negrito(o)}</div>`).join("");
 
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orçamento ${esc(orc.numero ? "Nº " + orc.numero + " — " : "")}${esc(orc.cliente_nome || orc.titulo)}</title>
-<style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#222;padding:32px 38px;max-width:860px;margin:auto}
-h2{font-size:13px;color:${cor};text-transform:uppercase;letter-spacing:1px;margin:22px 0 10px}
-.bar{position:sticky;top:0;background:#fff;padding:8px 0 14px;text-align:right}
-.bar button{background:${cor};color:#fff;border:0;padding:10px 18px;border-radius:6px;font-weight:bold;font-size:13px;cursor:pointer}
-@media print{.bar{display:none}body{padding:18px 24px;-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>
-<div class="bar"><button onclick="window.print()">Salvar PDF / Imprimir</button></div>
-<table width="100%" style="border-collapse:collapse"><tr>
-<td style="vertical-align:middle">${logo}</td>
-<td style="text-align:right;vertical-align:middle;font-size:11px;color:#333;line-height:1.6">
-${orc.numero ? `<strong>Orçamento Nº ${orc.numero}</strong><br>` : ""}<strong>Data:</strong> ${data()}</td></tr></table>
-<div style="height:2px;background:${cor};margin:14px 0 16px"></div>
-<div style="line-height:1.7"><strong>Cliente:</strong> ${esc(orc.cliente_nome || "—")}${orc.cliente_telefone ? ` &nbsp;·&nbsp; ${esc(orc.cliente_telefone)}` : ""}<br>
-${orc.cliente_endereco ? `<strong>Endereço:</strong> ${esc(orc.cliente_endereco)}<br>` : ""}<strong>Projeto:</strong> ${esc(orc.titulo || "—")}</div>
-<h2>Itens do projeto</h2>
-<table width="100%" style="border-collapse:collapse"><tr style="background:#F2F2F2">
-<td style="padding:7px 8px;font-size:9px;font-weight:bold;color:#666;text-transform:uppercase">Nº</td>
-${cond.mostrarFotos ? `<td style="padding:7px 8px;font-size:9px;font-weight:bold;color:#666;text-transform:uppercase">Imagem</td>` : ""}
-<td style="padding:7px 8px;font-size:9px;font-weight:bold;color:#666;text-transform:uppercase">Descrição</td>
-${cond.mostrarValorItens ? `<td style="padding:7px 8px;font-size:9px;font-weight:bold;color:#666;text-transform:uppercase;text-align:right">Valor</td>` : ""}</tr>
-${linhas || `<tr><td colspan="4" style="padding:16px;color:#999;text-align:center;font-style:italic">Nenhum item adicionado</td></tr>`}</table>
-<h2>Observações</h2><table style="border-collapse:collapse">${obs}</table>
-${r.desconto > 0 ? `<table width="100%" style="border-collapse:collapse;margin-top:18px"><tr><td style="padding:6px 16px;color:#666">Valor dos itens</td><td style="padding:6px 16px;text-align:right;color:#666">${moeda(r.precoBruto)}</td></tr><tr><td style="padding:6px 16px;color:#666">Desconto</td><td style="padding:6px 16px;text-align:right;color:#666">− ${moeda(r.desconto)}</td></tr></table>` : ""}
-<table width="100%" style="border-collapse:collapse;margin-top:${r.desconto > 0 ? 4 : 22}px"><tr style="background:#7B2F0A">
-<td style="padding:14px 16px;color:#fff;font-size:10px;font-weight:bold;text-transform:uppercase;letter-spacing:1px">Valor total do projeto</td>
-<td style="padding:14px 16px;color:#fff;font-size:22px;font-weight:bold;text-align:right;white-space:nowrap">${moeda(r.precoFinal)}</td></tr></table>
-<h2>Condições de pagamento</h2>
-<table width="100%" style="border-collapse:collapse"><tr>
-${caixa(`Entrada · ${cond.entradaPercent}%`, moeda(entrada), "Na aprovação do projeto")}<td style="width:2%"></td>
-${caixa(`Entrega · ${100 - cond.entradaPercent}%`, moeda(restante), "No ato da entrega")}<td style="width:2%"></td>
-${caixa("Parcelamento", `Até ${cond.parcelas}x`, "Com acréscimo da maquineta")}</tr></table>
-<h2>Prazo de entrega</h2>
-<div style="border:1px solid #ddd;padding:12px 14px;font-size:12px;font-weight:bold">${cond.prazoDias} dias após a confirmação do pagamento da entrada</div>
-<div style="margin-top:30px;border-top:1px solid #ddd;padding-top:12px;text-align:center;font-size:10px;color:#888">
-${esc(emp.nome)}${emp.email ? " · " + esc(emp.email) : ""}${emp.telefone ? " · " + esc(emp.telefone) : ""}</div>
+<title>Orçamento — ${esc(orc.cliente_nome || orc.titulo)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&family=IBM+Plex+Sans+Condensed:wght@400;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:#e9e6e2}
+body{font-family:Inter,Arial,sans-serif;color:#2d2d2d;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.pagina{width:930px;min-height:1315px;margin:20px auto;background:#fff;padding:36px 60px 30px 58px;box-shadow:0 4px 24px rgba(0,0,0,.12)}
+.topo{display:flex;justify-content:space-between;align-items:flex-end;padding:0 0 12px 8px;border-bottom:1.5px solid #8b4513}
+.topo img{height:100px;width:auto;display:block}
+.data{font-size:17px;padding-right:10px}
+.data b,.cliente b{font-weight:700}
+.cliente{font-size:17px;margin:${porItem ? 26 : 8}px 0 0 6px}
+.titulo{font-family:"Barlow","DIN Next LT Pro",Arial,sans-serif;font-size:25px;color:#8b4513;letter-spacing:.2px;margin:${porItem ? 22 : 30}px 0 14px 2px;text-transform:uppercase}
+.grupo{background:#f7f7f5;font-size:13px;font-weight:700;color:#6b6b6b;padding:7px 37px;margin-top:4px}
+.item{display:flex;align-items:center;gap:14px;border-bottom:.75px solid #e8e8e8;padding:8px 14px 8px 33px;min-height:34px;page-break-inside:avoid;break-inside:avoid}
+.item .nome{flex:1;font-size:15px}
+.item .det{font-size:12px;color:#8a8a8a;margin-top:3px}
+.item .preco{font-size:15px;white-space:nowrap}
+.item .foto{width:96px;height:68px;object-fit:cover;border-radius:4px;border:1px solid #e8e8e8}
+.subtotal{display:flex;justify-content:space-between;align-items:center;background:#e79256;color:#fff;border-radius:6px;margin:0 0 9px;padding:0 10px 0 22px;height:52px;box-shadow:0 2px 4px rgba(0,0,0,.12);font-family:"IBM Plex Sans Condensed",Arial,sans-serif;page-break-inside:avoid;break-inside:avoid}
+.subtotal span{font-size:21px;letter-spacing:.3px}
+.subtotal b{font-size:34px;font-weight:700}
+.bloco{page-break-inside:auto}
+.obs{font-size:15px;color:#6b6b6b;margin:0 0 6px 0;line-height:21px}
+.obs .ck{margin-right:4px}
+.obs b{font-weight:700}
+.desc{display:flex;justify-content:space-between;font-size:15px;color:#6b6b6b;padding:4px 20px}
+.total{display:flex;justify-content:space-between;align-items:center;background:#8b4513;color:#fff;border-radius:8px;height:75px;padding:0 20px 0 21px;margin-top:28px;font-family:"Barlow","DIN Next LT Pro",Arial,sans-serif;page-break-inside:avoid;break-inside:avoid}
+.total span{font-size:21px}
+.total b{font-size:36px;font-weight:600}
+.cards{display:flex;gap:15px;page-break-inside:avoid;break-inside:avoid}
+.card{flex:1;background:#f7f7f5;border:1.5px solid #e8e8e8;border-top:4px solid #8b4513;border-radius:0 0 8px 8px;height:112px;padding:10px 14px}
+.card .r{font-size:14px;color:#6b6b6b}
+.card .v{font-family:"Barlow","DIN Next LT Pro",Arial,sans-serif;font-size:22px;font-weight:600;margin:10px 0 6px}
+.card .s{font-size:14px;color:#6b6b6b}
+.prazo-r{font-size:16px;color:#6b6b6b;margin:-4px 0 6px 4px}
+.prazo{border:1.5px solid #e8e8e8;border-radius:6px;font-size:17px;font-weight:700;padding:11px 10px;min-height:46px}
+.rodape{margin-top:34px;text-align:center;font-size:12px;color:#9a9a9a}
+.barra{position:sticky;top:0;z-index:2;text-align:center;padding:10px;background:#e9e6e2}
+.barra button{background:#8b4513;color:#fff;border:0;padding:11px 22px;border-radius:7px;font:700 14px Inter,Arial;cursor:pointer}
+@page{size:A4;margin:0}
+@media print{html{background:#fff}.barra{display:none}.pagina{margin:0;box-shadow:none;zoom:.8538;min-height:0}}
+@media screen and (max-width:960px){.pagina{zoom:calc(100vw / 960px)}}
+</style></head><body>
+<div class="barra"><button onclick="window.print()">⬇ Salvar PDF / Imprimir</button></div>
+<div class="pagina">
+  <div class="topo"><img src="${esc(logo)}" alt="${esc(emp.nome)}"><div class="data"><b>Data:</b>&nbsp; ${hoje()}</div></div>
+  <div class="cliente"><b>Cliente:</b> ${esc(orc.cliente_nome || "—")}</div>
+  <div class="titulo">Itens do projeto</div>
+  ${blocos}
+  <div class="titulo" style="margin-top:${porItem ? 28 : 12}px">Observações</div>
+  ${obs}
+  ${r.desconto > 0 ? `<div style="margin-top:18px"><div class="desc"><span>Valor dos itens</span><span>${moeda(r.precoBruto)}</span></div><div class="desc"><span>Desconto</span><span>− ${moeda(r.desconto)}</span></div></div>` : ""}
+  <div class="total" ${r.desconto > 0 ? 'style="margin-top:8px"' : ""}><span>VALOR TOTAL DO PROJETO</span><b>${moeda(r.precoFinal)}</b></div>
+  <div class="titulo">Condições de pagamento</div>
+  <div class="cards">
+    <div class="card"><div class="r">${pg.rotEntrada}</div><div class="v">${moeda(pg.entrada)}</div><div class="s">Na aprovação do projeto</div></div>
+    <div class="card"><div class="r">${pg.rotEntrega}</div><div class="v">${moeda(pg.restante)}</div><div class="s">No ato da entrega</div></div>
+    <div class="card"><div class="r">PARCELAMENTO</div><div class="v">Até ${esc(cond.parcelas)}x</div><div class="s">Com acréscimo da maquineta</div></div>
+  </div>
+  <div class="titulo">Prazos</div>
+  <div class="prazo-r">PRAZO DE ENTREGA</div>
+  <div class="prazo">${esc(pg.prazo)}</div>
+</div>
+<script>
+  // Espera fontes e imagens carregarem antes de abrir a impressão
+  window.addEventListener("load", function () { (document.fonts ? document.fonts.ready : Promise.resolve()).then(function () { setTimeout(function () { window.print(); }, 300); }); });
+</script>
 </body></html>`;
+}
+
+// "DA SALA", "DO QUARTO", "DOS QUARTOS"...
+function artigo(nome) {
+  const n = nome.trim().toLowerCase().split(/\s+/)[0] || "";
+  if (/^(quartos|banheiros|closets|escritórios)$/.test(n)) return "DOS ";
+  if (/^(salas|cozinhas|varandas|lavanderias|suítes|suites)$/.test(n)) return "DAS ";
+  if (/(a|ã|ade|agem|ção|são|ite|ite)$/.test(n) && !/^(sofá|clima|sistema)$/.test(n)) return "DA ";
+  if (/^(itens|intes)$/.test(n)) return "DOS ";
+  return "DO ";
 }
 
 export function abrirPdf(orc, precos) {
   const html = montarHtmlPdf(orc, precos);
   const w = window.open("", "_blank");
   if (!w) {
-    // Bloqueador de pop-up: abre na mesma aba
-    const blob = new Blob([html], { type: "text/html" });
-    location.href = URL.createObjectURL(blob);
+    location.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
     return;
   }
   w.document.open(); w.document.write(html); w.document.close();
-  setTimeout(() => { try { w.focus(); w.print(); } catch {} }, 700);
 }
 
-export function linkWhatsApp(orc, precos) {
+export function mensagemWhatsApp(orc, precos) {
   const pr = normalizarPrecos(precos);
-  const r = calcularOrcamento({ pecas: orc.pecas, custos: orc.custos, margemPercent: orc.margem_percent, desconto: orc.desconto }, pr);
+  const r = calcularDoOrcamento(orc, pr);
   const cond = condicoesDoOrcamento(orc, pr);
-  const itens = r.pecas.map((p) => `• ${p.nome || [p.ambiente, TIPOS_MOVEL[p.tipo]].filter(Boolean).join(" — ")}${(+p.quantidade || 1) > 1 ? ` (${p.quantidade} un.)` : ""}`).join("\n");
-  const txt = `Olá${orc.cliente_nome ? ", " + orc.cliente_nome.split(" ")[0] : ""}! Segue o orçamento da ${pr.empresa.nome}:\n\n*${orc.titulo}*\n${itens}\n\n*Valor total: ${moeda(r.precoFinal)}*\nEntrada de ${cond.entradaPercent}% (${moeda(r.precoFinal * cond.entradaPercent / 100)}) e o restante na entrega, ou em até ${cond.parcelas}x no cartão.\nPrazo de entrega: ${cond.prazoDias} dias após a entrada.\nProposta válida por ${cond.validadeDias} dias.\n\nEstou enviando o PDF com os detalhes.`;
+  const pg = pagamento(orc, pr, r.precoFinal);
+  const porItem = cond.modoPdf === "item";
+  const linhas = r.grupos.map((g) => {
+    const itens = g.itens.map((i) => `• ${nomeItem(r.pecas[i])}${porItem && r.precoPorPeca[i] >= 0.005 ? ` — ${moeda(r.precoPorPeca[i])}` : ""}`).join("\n");
+    return `${g.nome ? `*${g.nome}*\n` : ""}${itens}${!porItem ? `\n_Total ${g.nome || "dos itens"}: ${moeda(g.valor)}_` : ""}`;
+  }).join("\n\n");
+  return `Olá${orc.cliente_nome ? ", " + orc.cliente_nome.split(" ")[0] : ""}! Segue o orçamento da ${pr.empresa.nome}:\n\n${linhas}\n\n*Valor total: ${moeda(r.precoFinal)}*\nEntrada de ${moeda(pg.entrada)} na aprovação e ${moeda(pg.restante)} na entrega, ou em até ${cond.parcelas}x no cartão.\nPrazo de entrega: ${pg.prazo}.\nProposta válida por ${cond.validadeDias} dias.\n\nEstou enviando o PDF com os detalhes.`;
+}
+
+// Abre a conversa do cliente já com a mensagem.
+// Computador: WhatsApp Web direto na conversa, sempre na MESMA aba (reaproveita a aba aberta pelo app),
+// ou o programa WhatsApp do computador. Celular: app do WhatsApp.
+export function abrirWhatsApp(orc, precos, modo = "web") {
+  const texto = mensagemWhatsApp(orc, precos);
   const tel = (orc.cliente_telefone || "").replace(/\D/g, "");
   const numero = tel ? (tel.length <= 11 ? "55" + tel : tel) : "";
-  return `https://wa.me/${numero}?text=${encodeURIComponent(txt)}`;
+  const celular = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const q = `${numero ? `phone=${numero}&` : ""}text=${encodeURIComponent(texto)}`;
+  try { navigator.clipboard?.writeText(texto); } catch {}
+  if (celular) { location.href = `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`; return; }
+  if (modo === "app") { location.href = `whatsapp://send?${q}`; return; }
+  const w = window.open(`https://web.whatsapp.com/send?${q}`, "whatsapp_macena");
+  try { w?.focus(); } catch {}
 }

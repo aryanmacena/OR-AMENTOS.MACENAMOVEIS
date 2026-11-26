@@ -3,9 +3,9 @@ import * as db from "./db.js";
 import {
   TIPOS_MOVEL, ESTRUTURAS, DOBRADICAS, GAVETAS, STATUS, CUSTOS_ORCAMENTO, PRECOS_PADRAO,
   normalizarPrecos, novaPeca, normalizarPeca, calcularOrcamento, levantamentoPeca, descricaoTecnica,
-  totalPortas, totalGavetas, moeda, num,
+  totalPortas, totalGavetas, moeda, num, nomeItem,
 } from "./calc.js";
-import { abrirPdf, linkWhatsApp, condicoesDoOrcamento } from "./pdf.js";
+import { abrirPdf, abrirWhatsApp, condicoesDoOrcamento, calcularDoOrcamento, pagamento } from "./pdf.js";
 
 const root = document.getElementById("root");
 const S = { user: null, precos: null, lista: [], filtro: "todos", busca: "", orc: null, peca: null, pecaIdx: -1, ia: null, ed: null, ctx: null, view: null, onChange: null };
@@ -218,7 +218,7 @@ function telaLista() {
         const o = await db.criarOrcamento({
           titulo: d.get("titulo").trim(), cliente_nome: d.get("cliente").trim(), cliente_telefone: d.get("tel").trim(),
           margem_percent: S.precos.margemPercent,
-          condicoes: { entradaPercent: pdf.entradaPercent, prazoDias: pdf.prazoDias, validadeDias: pdf.validadeDias, parcelas: pdf.parcelas, observacoes: [...pdf.observacoes], mostrarValorItens: false, mostrarFotos: true },
+          condicoes: { modoPdf: pdf.modoPdf || "ambiente", entradaModo: "percentual", entradaPercent: pdf.entradaPercent, entradaValor: 0, prazoDias: pdf.prazoDias, prazoTexto: "", validadeDias: pdf.validadeDias, parcelas: pdf.parcelas, observacoes: [...pdf.observacoes], mostrarDetalhes: false, mostrarFotos: false, valorAmbiente: {} },
         });
         S.orc = o;
         location.hash = `#/orcamento/${o.id}`;
@@ -237,7 +237,7 @@ function listaHtml(itens) {
 
 // ---------------- orçamento ----------------
 function precosDoOrc(o = S.orc) { return o?.condicoes?.precos ? normalizarPrecos(o.condicoes.precos) : S.precos; }
-function calc(o = S.orc) { return calcularOrcamento({ pecas: o.pecas, custos: o.custos, margemPercent: o.margem_percent ?? S.precos.margemPercent, desconto: o.desconto }, precosDoOrc(o)); }
+function calc(o = S.orc) { return calcularDoOrcamento(o, precosDoOrc(o)); }
 
 let salvarT, pendente = false;
 function agendarSalvar() {
@@ -281,7 +281,8 @@ function telaOrcamento() {
       <div class="card">
         <div class="row" style="margin-bottom:6px"><h2 class="sec" style="margin:0">Peças do projeto</h2><span class="sp"></span>
           <a class="btn sm" href="#/orcamento/${o.id}/ia">📷 Foto + IA</a>
-          <a class="btn sec sm" href="#/orcamento/${o.id}/peca/nova">＋ Peça manual</a></div>
+          <a class="btn sec sm" href="#/orcamento/${o.id}/peca/nova">＋ Peça manual</a>
+          <a class="btn sec sm" href="#/orcamento/${o.id}/peca/servico">＋ Valor fechado</a></div>
         <div id="pecas">${pecasHtml()}</div>
       </div>
 
@@ -289,16 +290,27 @@ function telaOrcamento() {
         <div class="grid g3">${Object.entries(CUSTOS_ORCAMENTO).map(([k, l]) => inp(l + " (R$)", "custos." + k)).join("")}</div>
       </div>
 
+      ${ambientesHtml()}
+
+      <div class="card"><h2 class="sec">Modelo do PDF</h2>
+        <div class="grid g2 stack">
+          ${sel("Como mostrar os valores", "condicoes.modoPdf", [["ambiente", "Por ambiente (valor total de cada ambiente)"], ["item", "Por item (valor ao lado de cada móvel)"]], { cls: "full" })}
+          ${chk("Mostrar detalhes técnicos (medidas, MDF...)", "condicoes.mostrarDetalhes")}
+          ${chk("Mostrar fotos dos móveis", "condicoes.mostrarFotos")}
+        </div>
+      </div>
+
       <div class="card"><h2 class="sec">Preço e condições</h2>
         <div class="grid g3">
           ${inp("Margem (%)", "margem_percent", { small: "150% = custo × 2,5" })}
           ${inp("Desconto (R$)", "desconto")}
-          ${inp("Entrada (%)", "condicoes.entradaPercent")}
-          ${inp("Prazo de entrega (dias)", "condicoes.prazoDias")}
-          ${inp("Validade (dias)", "condicoes.validadeDias")}
           ${inp("Parcelas no cartão", "condicoes.parcelas")}
-          ${area("Observações do PDF", "condicoes.observacoes", { cls: "full", small: "uma por linha", rows: 4 })}
-          <div class="full row">${chk("Mostrar valor de cada item no PDF", "condicoes.mostrarValorItens")} ${chk("Mostrar fotos no PDF", "condicoes.mostrarFotos")}</div>
+          ${sel("Entrada", "condicoes.entradaModo", [["percentual", "Em porcentagem"], ["valor", "Valor fixo (R$)"]], { rr: true })}
+          ${o.condicoes.entradaModo === "valor" ? inp("Valor da entrada (R$)", "condicoes.entradaValor") : inp("Entrada (%)", "condicoes.entradaPercent")}
+          ${inp("Validade (dias)", "condicoes.validadeDias")}
+          ${inp("Prazo de entrega (dias)", "condicoes.prazoDias")}
+          ${inp("Ou prazo escrito", "condicoes.prazoTexto", { type: "text", cls: "span2", ph: "Ex: Entrega a combinar", small: "substitui os dias" })}
+          ${area("Observações do PDF", "condicoes.observacoes", { cls: "full", small: "uma por linha · use **texto** para negrito · a validade entra sozinha", rows: 4 })}
         </div>
         <p class="muted mt">${congelado
           ? `🔒 Preços dos materiais congelados em ${dataBR(o.condicoes.congeladoEm)} (quando o orçamento foi enviado). <a href="#" data-act="descongelar">Usar tabela atual</a>`
@@ -335,16 +347,27 @@ function pecasHtml() {
   if (!o.pecas.length) return `<div class="empty" style="padding:28px 16px"><div class="ic">🪵</div><b>Nenhuma peça ainda</b>Mande uma foto com a explicação do móvel e a IA monta as peças, ou adicione manualmente.</div>`;
   const r = calc();
   const pr = precosDoOrc();
-  return r.pecas.map((p, i) => `<div class="pitem">
+  const item = (p, i) => `<div class="pitem">
     <div class="th">${p.fotos?.[0] ? `<img src="${esc(p.fotos[0])}" alt="">` : String(i + 1).padStart(2, "0")}</div>
-    <div class="info"><b>${esc(p.nome || [p.ambiente, TIPOS_MOVEL[p.tipo]].filter(Boolean).join(" — "))}${(+p.quantidade || 1) > 1 ? ` <span class="badge">${p.quantidade} un.</span>` : ""}</b>
+    <div class="info"><b>${esc(nomeItem(p))}${(+p.quantidade || 1) > 1 ? ` <span class="badge">${p.quantidade} un.</span>` : ""}${p.estrutura === "valor_fixo" || +p.precoManual > 0 ? ` <span class="badge">valor fechado</span>` : ""}</b>
       <small>${esc(descricaoTecnica(p, pr))}</small></div>
-    <div class="pv">${moeda(r.precoPorPeca[i])}<div class="muted" style="font-weight:500;font-size:11.5px;text-align:right">custo ${moeda(r.custoPorPeca[i])}</div></div>
+    <div class="pv">${moeda(r.precoPorPeca[i])}${p.estrutura === "valor_fixo" ? "" : `<div class="muted" style="font-weight:500;font-size:11.5px;text-align:right">custo ${moeda(r.custoPorPeca[i])}</div>`}</div>
     <div class="acts">
       <a class="btn ghost sm" href="#/orcamento/${o.id}/peca/${p.id}" title="Editar">✏️</a>
       <button class="btn ghost sm" data-act="duplicarPeca" data-i="${i}" title="Duplicar">⧉</button>
       <button class="btn ghost sm" data-act="excluirPeca" data-i="${i}" title="Excluir">🗑️</button>
-    </div></div>`).join("");
+    </div></div>`;
+  return r.grupos.map((g) => `${g.nome || r.grupos.length > 1 ? `<div class="gcab"><span>${esc(g.nome || "Sem ambiente")}</span><b>${moeda(g.valor)}${g.ajustado ? " ✎" : ""}</b></div>` : ""}
+    ${g.itens.map((i) => item(r.pecas[i], i)).join("")}`).join("");
+}
+
+function ambientesHtml() {
+  const r = calc();
+  const grupos = r.grupos.filter((g) => g.nome);
+  if (!grupos.length) return "";
+  return `<div class="card"><h2 class="sec">Valor por ambiente</h2>
+    <p class="muted" style="margin-top:-6px">Deixe 0 para usar o valor calculado. Se quiser fechar um valor redondo (ex.: R$ 15.350,00), digite aqui.</p>
+    <div class="grid g2 stack">${grupos.map((g) => inp(`${esc(g.nome)} <small>calculado ${moeda(g.calculado)}</small>`, `condicoes.valorAmbiente.${g.chave}`)).join("")}</div></div>`;
 }
 
 function resumoHtml() {
@@ -390,7 +413,10 @@ function resumoHtml() {
 // ---------------- editor de peça ----------------
 function abrirPeca(pid) {
   const pr = precosDoOrc();
-  if (pid === "nova") { S.peca = novaPeca(uid(), pr); S.pecaIdx = -1; }
+  if (pid === "nova" || pid === "servico") {
+    S.peca = novaPeca(uid(), pr); S.pecaIdx = -1;
+    if (pid === "servico") Object.assign(S.peca, { estrutura: "valor_fixo", tipo: "outro", quantidade: 1 });
+  }
   else {
     const i = S.orc.pecas.findIndex((p) => p.id === pid);
     if (i < 0) { location.hash = `#/orcamento/${S.orc.id}`; return; }
@@ -406,26 +432,27 @@ function telaPeca() {
   const estr = pr.chapas.filter((c) => c.tipo === "estrutural").map((c) => [c.id, `${c.nome} — ${moeda(c.preco)}`]);
   const fund = pr.chapas.filter((c) => c.tipo === "fundo").map((c) => [c.id, `${c.nome} — ${moeda(c.preco)}`]);
   const caix = p.estrutura === "caixaria";
+  const fixo = p.estrutura === "valor_fixo";
   shell("orc", `
   <a class="back" href="#/orcamento/${S.orc.id}">← ${esc(S.orc.titulo)}</a>
   <div class="head"><div><h1>${S.pecaIdx < 0 ? "Nova peça" : "Editar peça"}</h1><p>As quantidades são calculadas sozinhas a partir das medidas.</p></div></div>
 
   <div class="card"><h2 class="sec">Identificação</h2><div class="grid g3">
-    ${inp("Ambiente", "ambiente", { type: "text", ph: "Ex: Cozinha" })}
-    ${sel("Tipo de móvel", "tipo", TIPOS_MOVEL)}
-    ${inp("Quantidade", "quantidade", { small: "módulos iguais" })}
-    ${inp("Nome no PDF", "nome", { type: "text", cls: "full", small: "se vazio usa Ambiente — Tipo", ph: "Ex: Cozinha — Armário superior" })}
+    ${inp("Ambiente", "ambiente", { type: "text", ph: "Ex: Cozinha, Sala, Itens 01" })}
+    ${sel("Tipo", "estrutura", ESTRUTURAS, { rr: true })}
+    ${fixo ? "" : sel("Tipo de móvel", "tipo", TIPOS_MOVEL)}
+    ${inp(fixo ? "Nome do serviço / item" : "Nome no PDF", "nome", { type: "text", cls: "span2", small: fixo ? "" : "se vazio usa o tipo do móvel", ph: fixo ? "Ex: Reparo de móveis" : "Ex: Armário superior e inferior" })}
+    ${inp("Quantidade", "quantidade", { small: fixo ? "" : "módulos iguais" })}
+    ${inp(fixo ? "Valor (R$)" : "Valor de venda fechado (R$)", "precoManual", { small: fixo ? "0 = aparece sem valor" : "0 = calcular pelo material" })}
     ${area("Descrição para o cliente", "descricao", { cls: "full", rows: 2, ph: "Ex: Armário aéreo com portas em MDF Concrete e puxador perfil preto." })}
     <div class="full"><span class="muted">Fotos / render</span><div class="fotos mt" id="fotos">${fotosHtml()}</div></div>
   </div></div>
 
-  <div class="card"><h2 class="sec">Medidas e material</h2><div class="grid g4">
-    ${sel("Tipo de estrutura", "estrutura", ESTRUTURAS, { rr: true, cls: "span2" })}
-    ${inp("Espessura (cm)", "espessura")}
-    <span></span>
+  ${fixo ? "" : `<div class="card"><h2 class="sec">Medidas e material</h2><div class="grid g4">
     ${inp("Largura (cm)", "largura")}
     ${inp("Altura (cm)", "altura")}
     ${p.estrutura === "caixaria" ? inp("Profundidade (cm)", "profundidade") : ""}
+    ${p.estrutura !== "so_metalon" ? inp("Espessura MDF (cm)", "espessura") : ""}
   </div>
   ${p.estrutura !== "so_metalon" ? `<div class="grid g2 stack mt">
     ${sel("Chapa (MDF estrutural)", "chapaId", estr)}
@@ -466,11 +493,11 @@ function telaPeca() {
   <div class="card"><h2 class="sec">Outros itens</h2><p class="muted" style="margin-top:-6px">LED, tampo de pedra, vidro especial, rodízios... com o custo de cada um.</p>
     <div id="outros">${listaOutrosPeca()}</div>
     <button class="btn sec sm mt" data-act="addOutro">＋ Adicionar item</button>
-  </div>
+  </div>`}
 
   <div class="card">${area("Observação interna", "observacaoInterna", { rows: 2, small: "não aparece para o cliente" })}</div>
 
-  <div class="card"><h2 class="sec">Prévia desta peça</h2><div id="prev">${previaHtml()}</div></div>
+  ${fixo ? `<div id="prev" hidden></div>` : `<div class="card"><h2 class="sec">Prévia desta peça</h2><div id="prev">${previaHtml()}</div></div>`}
 
   <div class="savebar"><a class="btn ghost" href="#/orcamento/${S.orc.id}">Cancelar</a><button class="btn lg" data-act="salvarPeca">💾 Salvar peça</button></div>`);
   S.onChange = () => { document.getElementById("prev").innerHTML = previaHtml(); };
@@ -654,7 +681,12 @@ function telaConfig() {
     <label class="btn sec sm">Enviar logo<input type="file" accept="image/*" hidden data-file="addLogo"></label>
     ${e.empresa.logoUrl ? `<button class="btn ghost sm" data-act="rmLogo">Remover</button>` : ""}</div></div>
 
+  <div class="card"><h2 class="sec">WhatsApp</h2><div class="grid g2 stack">
+    ${sel("No computador, abrir a conversa no", "whatsappModo", [["web", "WhatsApp Web (sempre na mesma aba do navegador)"], ["app", "Programa WhatsApp instalado no computador"]])}
+  </div><p class="muted mt">No celular abre sempre o app do WhatsApp. A mensagem também é copiada, caso precise colar.</p></div>
+
   <div class="card"><h2 class="sec">Padrão para orçamentos novos</h2><div class="grid g4">
+    ${sel("Modelo do PDF", "pdf.modoPdf", [["ambiente", "Por ambiente"], ["item", "Por item"]], { cls: "span2" })}<span></span><span></span>
     ${inp("Entrada (%)", "pdf.entradaPercent")}${inp("Prazo (dias)", "pdf.prazoDias")}${inp("Validade (dias)", "pdf.validadeDias")}${inp("Parcelas", "pdf.parcelas")}
     ${area("Observações", "pdf.observacoes", { cls: "full", small: "uma por linha", rows: 4 })}
   </div></div>
@@ -673,8 +705,9 @@ const ACOES = {
 
   pdf() { salvarAgora(); abrirPdf(S.orc, precosDoOrc()); },
   whats() {
-    if (!S.orc.cliente_telefone) toast("Dica: coloque o WhatsApp do cliente em 'Dados do cliente' para abrir direto na conversa.");
-    window.open(linkWhatsApp(S.orc, precosDoOrc()), "_blank");
+    salvarAgora();
+    abrirWhatsApp(S.orc, precosDoOrc(), S.precos.whatsappModo || "web");
+    toast(S.orc.cliente_telefone ? "Abrindo a conversa no WhatsApp (mensagem também copiada)" : "Sem WhatsApp do cliente: escolha o contato. A mensagem foi copiada.");
   },
   descongelar() {
     if (!confirm("Recalcular este orçamento com os preços atuais da Tabela de Materiais?")) return;
@@ -704,7 +737,8 @@ const ACOES = {
 
   async salvarPeca(b) {
     const p = S.peca;
-    if (!(+p.largura > 0) || !(+p.altura > 0)) return toast("Coloque largura e altura.", true);
+    if (p.estrutura === "valor_fixo") { if (!String(p.nome || "").trim()) return toast("Coloque o nome do serviço / item.", true); }
+    else if (!(+p.largura > 0) || !(+p.altura > 0)) return toast("Coloque largura e altura.", true);
     b.disabled = true;
     if (S.pecaIdx >= 0) S.orc.pecas[S.pecaIdx] = clone(p); else S.orc.pecas.push(clone(p));
     await salvarAgora();
