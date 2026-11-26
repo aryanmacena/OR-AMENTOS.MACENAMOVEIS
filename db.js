@@ -2,12 +2,14 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
 
 export const DEMO = !/^https:\/\//.test(SUPABASE_URL) || SUPABASE_ANON_KEY.includes("COLE_AQUI");
+// Aceita a URL mesmo se colarem com /rest/v1/ no final
+const URL_BASE = SUPABASE_URL.trim().replace(/\/(rest|auth|storage|functions)\/v1\/?.*$/, "").replace(/\/+$/, "");
 
 let sb = null;
 async function cliente() {
   if (sb) return sb;
-  const { createClient } = await import("https://esm.sh/@supabase/supabase-js@2");
-  sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+  if (!window.supabase?.createClient) throw new Error("Não consegui carregar o Supabase. Verifique a internet e atualize a página.");
+  sb = window.supabase.createClient(URL_BASE, SUPABASE_ANON_KEY.trim(), { auth: { persistSession: true, autoRefreshToken: true } });
   return sb;
 }
 
