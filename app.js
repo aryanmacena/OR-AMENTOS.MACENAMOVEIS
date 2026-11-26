@@ -950,32 +950,58 @@ function abrirEsboco(eid) {
   S.esboco = e;
   telaEsboco();
 }
+const ICONE = {
+  voltar: '<path d="m15 18-6-6 6-6"/>',
+  caneta: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  borracha: '<path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l9.6-9.6a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/>',
+  texto: '<path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/>',
+  desfazer: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  refazer: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
+  zoomMais: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/>',
+  zoomMenos: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/><path d="M8 11h6"/>',
+  ajustar: '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',
+  regua: '<path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/>',
+  exportar: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
+  limpar: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="m9.5 9.5 5 5"/><path d="m14.5 9.5-5 5"/>',
+};
+const ico = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONE[n]}</svg>`;
+
 function telaEsboco() {
   S.view = null;
   S.ctx = S.esboco;
   const e = S.esboco;
   document.body.classList.add("modo-esboco");
-  const ferr = [["lapis", "✏️", "Lápis"], ["medida", "📏", "Medida"], ["texto", "T", "Texto"], ["borracha", "🧽", "Borracha"]];
-  const cores = ["#222222", "#c0521a", "#1f5fbf", "#2f7d4f"];
+  const ferr = [["lapis", "caneta", "Caneta"], ["borracha", "borracha", "Borracha"], ["texto", "texto", "Texto"]];
+  const cores = [["#222222", "Preto"], ["#8b4513", "Marrom"], ["#1f5fbf", "Azul"], ["#c0392b", "Vermelho"]];
+  const traços = [[2, "Fino"], [4, "Médio"], [8, "Grosso"]];
+  const btn = (act, icone, rotulo, extra = "") => `<button class="ib" data-act="${act}" title="${rotulo}" ${extra}>${ico(icone)}<small>${rotulo}</small></button>`;
   root.innerHTML = `<div class="esboco">
-    <div class="ebar">
-      <a class="btn ghost sm" href="#/visita/${S.visita.id}" data-act="concluirEsboco">← Voltar</a>
-      <input class="in nome" data-b="nome" value="${esc(e.nome || "")}">
-      <div class="grupo">${ferr.map(([k, i, l]) => `<button class="tool ${k === "lapis" ? "on" : ""}" data-act="ferramenta" data-v="${k}" title="${l}"><span>${i}</span><small>${l}</small></button>`).join("")}</div>
-      <div class="grupo">${cores.map((c, i) => `<button class="cor ${i === 0 ? "on" : ""}" data-act="corEsboco" data-v="${c}" style="background:${c}" title="Cor"></button>`).join("")}
-        <button class="tool" data-act="espessura" title="Espessura"><span id="esp">━</span><small>Traço</small></button></div>
-      <div class="grupo">
-        <button class="tool on" data-act="toggleEndireitar" id="btnEnd" title="Endireitar formas sozinho"><span>📐</span><small>Endireitar</small></button>
-        <button class="tool" data-act="endireitarTudo" title="Endireitar o que já foi desenhado"><span>✨</span><small>Tudo</small></button>
-        <button class="tool" data-act="desfazer" title="Desfazer"><span>↶</span><small>Desfazer</small></button>
-        <button class="tool" data-act="refazer" title="Refazer"><span>↷</span><small>Refazer</small></button>
-        <button class="tool" data-act="limparEsboco" title="Limpar tudo"><span>🗑️</span><small>Limpar</small></button>
-        <button class="tool" data-act="baixarEsboco" title="Salvar imagem"><span>⬇</span><small>Imagem</small></button>
-      </div>
-      <span class="status-salvo" id="salvo">✓ Salvo</span>
+    <header class="ebar">
+      <button class="ib voltar" data-act="concluirEsboco" title="Voltar para a visita">${ico("voltar")}<small>Visita</small></button>
+      <input class="nome" data-b="nome" value="${esc(e.nome || "")}" aria-label="Nome do esboço">
+      <div class="sep"></div>
+      ${btn("desfazer", "desfazer", "Desfazer")}${btn("refazer", "refazer", "Refazer")}
+      <div class="sep"></div>
+      ${btn("zoomMenos", "zoomMenos", "Afastar")}
+      <button class="ib zoomv" data-act="zoomAjustar" title="Ver o desenho inteiro"><b id="zoomtxt">100%</b><small>Ajustar</small></button>
+      ${btn("zoomMais", "zoomMais", "Aproximar")}
+      <div class="sep"></div>
+      <button class="ib liga on" data-act="toggleEndireitar" id="btnEnd" title="Formas retas: endireita linhas, quadrados e círculos sozinho">${ico("regua")}<small>Formas retas</small></button>
+      <span class="sp"></span>
+      <span class="status-salvo" id="salvo">Salvo</span>
       <button class="sync" data-act="sincronizar"></button>
+      ${btn("baixarEsboco", "exportar", "Exportar")}${btn("limparEsboco", "limpar", "Limpar")}
+    </header>
+    <div class="ecorpo">
+      <nav class="erail" aria-label="Ferramentas">
+        ${ferr.map(([k, i, l]) => `<button class="ib ${k === "lapis" ? "on" : ""}" data-act="ferramenta" data-v="${k}" title="${l}">${ico(i)}<small>${l}</small></button>`).join("")}
+        <div class="sep h"></div>
+        ${cores.map(([c, l], i) => `<button class="cor ${i === 0 ? "on" : ""}" data-act="corEsboco" data-v="${c}" style="--c:${c}" title="${l}"></button>`).join("")}
+        <div class="sep h"></div>
+        ${traços.map(([w, l]) => `<button class="traco ${w === 4 ? "on" : ""}" data-act="espessura" data-v="${w}" title="Traço ${l.toLowerCase()}"><i style="height:${w === 2 ? 2 : w === 4 ? 4 : 7}px"></i></button>`).join("")}
+      </nav>
+      <div class="ecanvas"><canvas id="quadro"></canvas></div>
     </div>
-    <div class="ecanvas"><canvas id="quadro"></canvas></div>
   </div>`;
   pintarSync();
   S.onChange = () => agendarSalvarVisita();
@@ -983,6 +1009,8 @@ function telaEsboco() {
     aoMudar: (formas) => { e.formas = formas; agendarSalvarVisita(); },
     pedirTexto,
   });
+  S.quadro.aoZoom = (z) => { const el = document.getElementById("zoomtxt"); if (el) el.textContent = `${Math.round(z * 100)}%`; };
+  S.quadro.redesenhar();
 }
 
 // ---------------- ações ----------------
@@ -1165,20 +1193,24 @@ const ACOES = {
   },
   ferramenta(b) {
     S.quadro.ferramenta = b.dataset.v;
-    document.querySelectorAll('.ebar [data-act="ferramenta"]').forEach((x) => x.classList.toggle("on", x === b));
+    document.querySelectorAll('.erail [data-act="ferramenta"]').forEach((x) => x.classList.toggle("on", x === b));
   },
   corEsboco(b) {
     S.quadro.cor = b.dataset.v;
-    document.querySelectorAll(".ebar .cor").forEach((x) => x.classList.toggle("on", x === b));
-    if (S.quadro.ferramenta === "borracha") ACOES.ferramenta(document.querySelector('[data-act="ferramenta"][data-v="lapis"]'));
+    document.querySelectorAll(".erail .cor").forEach((x) => x.classList.toggle("on", x === b));
+    if (S.quadro.ferramenta === "borracha") ACOES.ferramenta(document.querySelector('.erail [data-v="lapis"]'));
   },
-  espessura() {
-    const q = S.quadro; q.espessura = q.espessura === 4 ? 8 : q.espessura === 8 ? 2 : 4;
-    document.getElementById("esp").textContent = q.espessura === 8 ? "▬" : q.espessura === 2 ? "─" : "━";
+  espessura(b) {
+    S.quadro.espessura = +b.dataset.v;
+    document.querySelectorAll(".erail .traco").forEach((x) => x.classList.toggle("on", x === b));
+    if (S.quadro.ferramenta !== "lapis") ACOES.ferramenta(document.querySelector('.erail [data-v="lapis"]'));
   },
-  toggleEndireitar(b) { S.quadro.endireitar = !S.quadro.endireitar; b.classList.toggle("on", S.quadro.endireitar); toast(S.quadro.endireitar ? "Endireitar formas: ligado" : "Endireitar formas: desligado (desenho livre)"); },
+  toggleEndireitar(b) { S.quadro.endireitar = !S.quadro.endireitar; b.classList.toggle("on", S.quadro.endireitar); toast(S.quadro.endireitar ? "Formas retas: ligado" : "Formas retas: desligado (desenho livre)"); },
   endireitarTudo() { const n = S.quadro.endireitarTudo(); toast(n ? `${n} forma(s) endireitada(s)` : "Nada para endireitar"); },
   desfazer() { S.quadro.desfazer(); },
+  zoomMais() { S.quadro.aproximar(); },
+  zoomMenos() { S.quadro.afastar(); },
+  zoomAjustar() { S.quadro.ajustarVista(); },
   refazer() { S.quadro.refazer(); },
   limparEsboco() { if (confirm("Apagar todo o desenho deste esboço?")) S.quadro.limpar(); },
   baixarEsboco() {
