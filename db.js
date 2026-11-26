@@ -89,7 +89,7 @@ function enfileirar(tabela, id, tipo = "salvar") {
   mem.fila.push({ tabela, id, tipo, em: agora() });
   guardar("fila");
   avisar();
-  agendarSync();
+  agendarSync(5000);
 }
 const pendente = (tabela, id) => mem.fila.some((f) => f.tabela === tabela && f.id === id);
 

@@ -807,11 +807,11 @@ function pedirTexto(titulo, valor = "") {
 }
 
 let salvarVisT, pendenteVis = false;
-function agendarSalvarVisita() {
+function agendarSalvarVisita(ms = 800) {
   pendenteVis = true;
   const st = document.getElementById("salvo"); if (st) st.textContent = "Salvando...";
   clearTimeout(salvarVisT);
-  salvarVisT = setTimeout(salvarVisitaAgora, 800);
+  salvarVisT = setTimeout(salvarVisitaAgora, ms);
 }
 async function salvarVisitaAgora() {
   clearTimeout(salvarVisT); pendenteVis = false;
@@ -998,7 +998,8 @@ function telaEsboco() {
         <div class="sep h"></div>
         ${cores.map(([c, l], i) => `<button class="cor ${i === 0 ? "on" : ""}" data-act="corEsboco" data-v="${c}" style="--c:${c}" title="${l}"></button>`).join("")}
         <div class="sep h"></div>
-        ${traços.map(([w, l]) => `<button class="traco ${w === 4 ? "on" : ""}" data-act="espessura" data-v="${w}" title="Traço ${l.toLowerCase()}"><i style="height:${w === 2 ? 2 : w === 4 ? 4 : 7}px"></i></button>`).join("")}
+        <div class="grp" id="grpTraco">${traços.map(([w, l]) => `<button class="traco ${w === 4 ? "on" : ""}" data-act="espessura" data-v="${w}" title="Traço ${l.toLowerCase()}"><i style="height:${w === 2 ? 2 : w === 4 ? 4 : 7}px"></i></button>`).join("")}</div>
+        <div class="grp" id="grpBorracha" hidden>${[[7, "Pequena"], [14, "Média"], [30, "Grande"]].map(([r, l]) => `<button class="tamb ${r === 14 ? "on" : ""}" data-act="tamBorracha" data-v="${r}" title="Borracha ${l.toLowerCase()}"><i style="width:${r === 7 ? 8 : r === 14 ? 15 : 26}px;height:${r === 7 ? 8 : r === 14 ? 15 : 26}px"></i><small>${l}</small></button>`).join("")}</div>
       </nav>
       <div class="ecanvas"><canvas id="quadro"></canvas></div>
     </div>
@@ -1006,7 +1007,7 @@ function telaEsboco() {
   pintarSync();
   S.onChange = () => agendarSalvarVisita();
   S.quadro = new Quadro(document.getElementById("quadro"), e.formas || [], {
-    aoMudar: (formas) => { e.formas = formas; agendarSalvarVisita(); },
+    aoMudar: (formas) => { e.formas = formas; agendarSalvarVisita(2500); },
     pedirTexto,
   });
   S.quadro.aoZoom = (z) => { const el = document.getElementById("zoomtxt"); if (el) el.textContent = `${Math.round(z * 100)}%`; };
@@ -1192,8 +1193,16 @@ const ACOES = {
     await db.excluirVisita(S.visita.id); S.visita = null; location.hash = "#/visitas"; toast("Visita excluída");
   },
   ferramenta(b) {
-    S.quadro.ferramenta = b.dataset.v;
+    S.quadro.setFerramenta(b.dataset.v);
     document.querySelectorAll('.erail [data-act="ferramenta"]').forEach((x) => x.classList.toggle("on", x === b));
+    const borr = b.dataset.v === "borracha";
+    document.getElementById("grpTraco").hidden = borr;
+    document.getElementById("grpBorracha").hidden = !borr;
+    if (b.dataset.v === "texto") toast("Toque para escrever. Toque num texto para arrastar, use a bolinha para girar e dois toques para editar.");
+  },
+  tamBorracha(b) {
+    S.quadro.raioBorracha = +b.dataset.v;
+    document.querySelectorAll(".erail .tamb").forEach((x) => x.classList.toggle("on", x === b));
   },
   corEsboco(b) {
     S.quadro.cor = b.dataset.v;

@@ -268,3 +268,10 @@ body.modo-esboco { background: #2b2d31; overscroll-behavior: none; }
   .esboco .nome { width: 120px; }
 }
 .erail .cor, .erail .traco, .erail .ib { flex-shrink: 0; }
+.erail .grp { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.erail .grp[hidden] { display: none; }
+.erail .tamb { width: 52px; height: 52px; border: 0; border-radius: 8px; background: transparent; color: var(--tx2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer; flex-shrink: 0; }
+.erail .tamb i { display: block; border-radius: 50%; border: 2px solid var(--tx); }
+.erail .tamb small { font-size: 9px; }
+.erail .tamb.on { background: var(--ui3); box-shadow: inset 0 0 0 1px #c0521a; }
+@media (max-width: 760px) { .erail .grp { flex-direction: row; } .erail .tamb small { display: none; } }
