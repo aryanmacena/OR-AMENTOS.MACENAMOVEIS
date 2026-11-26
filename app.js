@@ -1,9 +1,9 @@
 // App de Orçamentos — Macena Móveis Planejados
 import * as db from "./db.js";
 import {
-  TIPOS_MOVEL, ESTRUTURAS, DOBRADICAS, GAVETAS, STATUS, CUSTOS_ORCAMENTO, PRECOS_PADRAO,
-  normalizarPrecos, novaPeca, normalizarPeca, calcularOrcamento, levantamentoPeca, descricaoTecnica,
-  totalPortas, totalGavetas, moeda, num, nomeItem,
+  TIPOS_MOVEL, ESTRUTURAS, ALTURAS_DOBRADICA, MODELOS_DOBRADICA, TIPOS_CORREDICA, ACABAMENTOS, CORES_LED, TIPOS_PISTAO,
+  GAVETAS, STATUS, PRECOS_PADRAO, normalizarPrecos, novaPeca, normalizarPeca, levantamentoPeca, descricaoTecnica,
+  totalPortas, totalGavetas, dimensoesPortas, moeda, num, nomeItem, nomePistao, nomeCorredica, nomeLed,
 } from "./calc.js";
 import { abrirPdf, abrirWhatsApp, condicoesDoOrcamento, calcularDoOrcamento, pagamento } from "./pdf.js";
 
@@ -217,8 +217,9 @@ function telaLista() {
         const pdf = S.precos.pdf;
         const o = await db.criarOrcamento({
           titulo: d.get("titulo").trim(), cliente_nome: d.get("cliente").trim(), cliente_telefone: d.get("tel").trim(),
-          margem_percent: S.precos.margemPercent,
-          condicoes: { modoPdf: pdf.modoPdf || "ambiente", entradaModo: "percentual", entradaPercent: pdf.entradaPercent, entradaValor: 0, prazoDias: pdf.prazoDias, prazoTexto: "", validadeDias: pdf.validadeDias, parcelas: pdf.parcelas, observacoes: [...pdf.observacoes], mostrarDetalhes: false, mostrarFotos: false, valorAmbiente: {} },
+          margem_percent: (S.precos.multiplicador - 1) * 100,
+          custos: { frete: 0, extras: [], maoDeObraDias: 0, maoDeObraValor: 0 },
+          condicoes: { multiplicador: S.precos.multiplicador, modoPdf: pdf.modoPdf || "ambiente", entradaModo: "percentual", entradaPercent: pdf.entradaPercent, entradaValor: 0, prazoDias: pdf.prazoDias, prazoTexto: "", validadeDias: pdf.validadeDias, parcelas: pdf.parcelas, observacoes: [...pdf.observacoes], mostrarDetalhes: false, mostrarFotos: false, valorAmbiente: {} },
         });
         S.orc = o;
         location.hash = `#/orcamento/${o.id}`;
@@ -252,6 +253,7 @@ async function salvarAgora() {
   pendente = false;
   try {
     S.orc.valor_final = Math.round(calc().precoFinal * 100) / 100;
+    if (+S.orc.condicoes?.multiplicador > 0) S.orc.margem_percent = Math.round((S.orc.condicoes.multiplicador - 1) * 10000) / 100;
     await db.salvarOrcamento(S.orc);
     const st = document.getElementById("salvo"); if (st) st.textContent = "✓ Salvo";
   } catch (e) { toast("Não salvou: " + e.message, true); }
@@ -261,7 +263,8 @@ function abrirOrcamento() {
   S.orc.condicoes = S.orc.condicoes || {};
   S.orc.custos = S.orc.custos || {};
   S.orc.pecas = S.orc.pecas || [];
-  if (S.orc.margem_percent == null) S.orc.margem_percent = S.precos.margemPercent;
+  if (S.orc.condicoes.multiplicador == null) S.orc.condicoes.multiplicador = S.orc.margem_percent != null ? Math.round((1 + S.orc.margem_percent / 100) * 100) / 100 : S.precos.multiplicador;
+  if (!Array.isArray(S.orc.custos.extras)) S.orc.custos.extras = [];
   const c = condicoesDoOrcamento(S.orc, S.precos);
   for (const k of Object.keys(c)) if (S.orc.condicoes[k] === undefined) S.orc.condicoes[k] = clone(c[k]);
   telaOrcamento();
@@ -286,8 +289,17 @@ function telaOrcamento() {
         <div id="pecas">${pecasHtml()}</div>
       </div>
 
-      <div class="card"><h2 class="sec">Custos do orçamento</h2>
-        <div class="grid g3">${Object.entries(CUSTOS_ORCAMENTO).map(([k, l]) => inp(l + " (R$)", "custos." + k)).join("")}</div>
+      <div class="card"><h2 class="sec">Mão de obra, frete e extras</h2>
+        <div class="grid g3">
+          ${inp("Dias de trabalho da equipe", "custos.maoDeObraDias", { small: S.precos.maoDeObraDia ? `× ${moeda(S.precos.maoDeObraDia)}/dia` : "cadastre o custo/dia na tabela" })}
+          ${inp("Ou valor da mão de obra (R$)", "custos.maoDeObraValor", { small: "substitui os dias" })}
+          ${inp("Frete (R$)", "custos.frete", { small: "terceirizado" })}
+        </div>
+        <p class="muted mt" style="margin-bottom:8px"><b>Extras deste orçamento</b> — almoço, compra a mais, algo fora do que vocês já usam. Frete e extras entram pelo valor, sem multiplicar.</p>
+        <div id="extras">${(o.custos.extras || []).map((e, i) => `<div class="listrow" style="grid-template-columns:2fr 1fr auto">
+          ${inp("Descrição", `custos.extras.${i}.descricao`, { type: "text", ph: "Ex: Almoço da equipe" })}${inp("Valor (R$)", `custos.extras.${i}.valor`)}
+          <button class="btn ghost" data-act="rmExtra" data-i="${i}">🗑️</button></div>`).join("")}</div>
+        <button class="btn sec sm" data-act="addExtra">＋ Adicionar extra</button>
       </div>
 
       ${ambientesHtml()}
@@ -302,7 +314,9 @@ function telaOrcamento() {
 
       <div class="card"><h2 class="sec">Preço e condições</h2>
         <div class="grid g3">
-          ${inp("Margem (%)", "margem_percent", { small: "150% = custo × 2,5" })}
+          <div class="span2"><span class="muted" style="font-size:12.5px;font-weight:600;color:#5d514a">Multiplicador (material + mão de obra)</span>
+            <div class="row" style="margin-top:5px"><input class="in" style="max-width:110px" type="number" inputmode="decimal" step="any" data-b="condicoes.multiplicador" value="${esc(o.condicoes.multiplicador)}">
+            ${[2, 2.5, 3, 3.5].map((v) => `<button class="chip ${+o.condicoes.multiplicador === v ? "on" : ""}" data-act="setMult" data-v="${v}">×${String(v).replace(".", ",")}</button>`).join("")}</div></div>
           ${inp("Desconto (R$)", "desconto")}
           ${inp("Parcelas no cartão", "condicoes.parcelas")}
           ${sel("Entrada", "condicoes.entradaModo", [["percentual", "Em porcentagem"], ["valor", "Valor fixo (R$)"]], { rr: true })}
@@ -376,35 +390,40 @@ function resumoHtml() {
   const tags = [
     ...r.chapas.map((c) => [`${c.qtd}`, c.nome.replace(/^MDF /, "")]),
     q.fita ? [`${num(q.fita, 1)} m`, "fita de borda"] : null,
+    q.acabM2 ? [`${num(q.acabM2, 1)} m²`, "pintura/laca"] : null,
     q.dobradicas ? [q.dobradicas, "dobradiças"] : null,
     q.corredicas ? [q.corredicas, "pares de corrediça"] : null,
-    q.puxadores ? [q.puxadores, "puxadores"] : null,
-    q.varaoMetros ? [`${num(q.varaoMetros, 1)} m`, "varão"] : null,
-    q.kitsCorrer ? [q.kitsCorrer, "kit correr"] : null,
     q.pistoes ? [q.pistoes, "pistões"] : null,
-    q.vidroM2 ? [`${num(q.vidroM2)} m²`, "vidro"] : null,
-    q.espelhoM2 ? [`${num(q.espelhoM2)} m²`, "espelho"] : null,
-    ...r.metalon.map((m) => [`${m.barras} barras`, m.nome]),
+    q.kits ? [q.kits, "kit correr"] : null,
+    q.puxadoresUn ? [q.puxadoresUn, "puxadores"] : null,
+    q.puxadorMetros ? [`${num(q.puxadorMetros, 1)} m`, "puxador perfil"] : null,
+    ...r.led.map((f) => [`${f.rolos || num(f.metros, 1) + " m"} ${f.rolos ? "rolo(s)" : ""}`, f.nome]),
+    q.fontes ? [q.fontes, "fonte(s) LED"] : null,
   ].filter(Boolean);
   const linhas = [
-    ...r.chapas.map((c) => [`${c.nome} — ${c.qtd} chapa(s) (${num(c.area)} m² + perda)`, c.custo]),
-    ...r.metalon.map((m) => [`${m.nome} — ${m.barras} barra(s) (${num(m.metros, 1)} m + perda)`, m.custo]),
-    ["Ferragens, fita, vidro e outros", r.custoFerragens],
-    ["Mão de obra", r.maoDeObra],
-    ["Custos do orçamento (frete, instalação...)", r.custosExtras],
+    ...r.chapas.map((c) => [`${c.nome} — ${c.qtd} chapa(s) (${num(c.area)} m²)`, c.custo]),
+    ["Acabamentos (fita, pintura, laca)", r.custoAcabamentos],
+    ["Ferragens e puxadores", r.custoFerragens],
+    ["LED (fitas e fontes)", r.custoLed],
+    ["Terceirizados (vidro, espelho, metalon)", r.custoTerceirizados],
+    ["Outros itens", r.custoOutros],
   ];
   return `<div class="resumo">
     <div class="lbl">Valor para o cliente</div>
     <div class="val">${moeda(r.precoFinal)}</div>
-    <div class="mini"><div>Custo total<b>${moeda(r.custoTotal)}</b></div><div>Lucro<b>${moeda(r.lucro)}</b></div><div>× material<b>${num(r.multiplicadorSobreMaterial, 2)}</b></div></div>
+    <div class="mini"><div>Custo total<b>${moeda(r.custoTotal)}</b></div><div>Lucro<b>${moeda(r.lucro)}</b></div><div>Multiplicador<b>×${num(r.multiplicador, 2)}</b></div></div>
     <div class="row"><button class="btn" data-act="pdf" style="flex:1">⬇ Gerar PDF</button><button class="btn wa" data-act="whats" style="flex:1">WhatsApp</button></div>
   </div>
-  ${r.avisos.length ? `<div class="aviso"><b>⚠ Confira a tabela de materiais:</b><ul>${r.avisos.map((a) => `<li>${esc(a)}</li>`).join("")}</ul></div>` : ""}
+  ${r.avisos.length ? `<div class="aviso"><b>⚠ Falta preço:</b><ul>${r.avisos.map((a) => `<li>${esc(a)}</li>`).join("")}</ul></div>` : ""}
   ${tags.length ? `<div class="tags">${tags.map(([v, l]) => `<span class="tag"><b>${v}</b> ${esc(l)}</span>`).join("")}</div>` : ""}
   <details class="card"><summary>Detalhamento de custos</summary>
     <table class="t">${linhas.filter((l) => l[1]).map(([l, v]) => `<tr><td>${esc(l)}</td><td class="r">${moeda(v)}</td></tr>`).join("")}
+    <tr class="tot"><td>Material</td><td class="r">${moeda(r.custoMaterial)}</td></tr>
+    ${r.maoDeObra ? `<tr><td>Mão de obra</td><td class="r">${moeda(r.maoDeObra)}</td></tr>` : ""}
+    ${r.frete ? `<tr><td>Frete</td><td class="r">${moeda(r.frete)}</td></tr>` : ""}
+    ${r.extrasLista.filter((e) => +e.valor).map((e) => `<tr><td>Extra: ${esc(e.descricao || "sem descrição")}</td><td class="r">${moeda(e.valor)}</td></tr>`).join("")}
     <tr class="tot"><td>Custo total</td><td class="r">${moeda(r.custoTotal)}</td></tr>
-    <tr><td>Margem de ${num(r.margemPercent, 1)}%</td><td class="r">${moeda(r.precoBruto - r.custoTotal)}</td></tr>
+    <tr><td>Lucro (×${num(r.multiplicador, 2)}${r.grupos.some((g) => g.ajustado) ? " + ajustes por ambiente" : ""})</td><td class="r">${moeda(r.precoBruto - r.custoTotal)}</td></tr>
     ${r.desconto ? `<tr><td>Desconto</td><td class="r">− ${moeda(r.desconto)}</td></tr>` : ""}
     <tr class="tot"><td>Preço final</td><td class="r">${moeda(r.precoFinal)}</td></tr></table>
   </details>`;
@@ -433,6 +452,10 @@ function telaPeca() {
   const fund = pr.chapas.filter((c) => c.tipo === "fundo").map((c) => [c.id, `${c.nome} — ${moeda(c.preco)}`]);
   const caix = p.estrutura === "caixaria";
   const fixo = p.estrutura === "valor_fixo";
+  const temMdf = !fixo && p.estrutura !== "so_metalon";
+  const tiposCor = [...new Set(pr.corredicas.map((c) => c.tipo))].map((t) => [t, TIPOS_CORREDICA[t] || t]);
+  const pux = pr.puxadores.find((x) => x.id === p.puxadorId);
+  const dp = dimensoesPortas(p);
   shell("orc", `
   <a class="back" href="#/orcamento/${S.orc.id}">← ${esc(S.orc.titulo)}</a>
   <div class="head"><div><h1>${S.pecaIdx < 0 ? "Nova peça" : "Editar peça"}</h1><p>As quantidades são calculadas sozinhas a partir das medidas.</p></div></div>
@@ -448,13 +471,14 @@ function telaPeca() {
     <div class="full"><span class="muted">Fotos / render</span><div class="fotos mt" id="fotos">${fotosHtml()}</div></div>
   </div></div>
 
-  ${fixo ? "" : `<div class="card"><h2 class="sec">Medidas e material</h2><div class="grid g4">
+  ${fixo ? "" : `
+  <div class="card"><h2 class="sec">Medidas e material</h2><div class="grid g4">
     ${inp("Largura (cm)", "largura")}
     ${inp("Altura (cm)", "altura")}
-    ${p.estrutura === "caixaria" ? inp("Profundidade (cm)", "profundidade") : ""}
-    ${p.estrutura !== "so_metalon" ? inp("Espessura MDF (cm)", "espessura") : ""}
+    ${caix ? inp("Profundidade (cm)", "profundidade") : ""}
+    ${temMdf ? inp("Espessura MDF (cm)", "espessura") : ""}
   </div>
-  ${p.estrutura !== "so_metalon" ? `<div class="grid g2 stack mt">
+  ${temMdf ? `<div class="grid g2 stack mt">
     ${sel("Chapa (MDF estrutural)", "chapaId", estr)}
     ${caix ? sel("Chapa de fundo (6mm)", "chapaFundoId", fund) : p.estrutura === "painel_ripado" && p.ripaEspessuraMm <= 6 ? sel("Chapa das ripas (6mm)", "chapaFundoId", fund) : ""}
     ${caix ? chk("Tem fundo", "temFundo") : ""}
@@ -467,10 +491,12 @@ function telaPeca() {
     ${inp("Prateleiras", "prateleiras")}${inp("Divisórias verticais", "divisorias")}
   </div></div>
 
-  <div class="card"><h2 class="sec">Portas</h2><div class="grid g3">
+  <div class="card"><h2 class="sec">Portas e ferragens</h2><div class="grid g3">
     ${inp("De giro", "portasGiro")}${inp("Basculantes", "portasBasculante")}${inp("De correr", "portasCorrer")}
     ${inp("Dessas, de vidro", "portasVidro")}${inp("Dessas, com espelho", "portasEspelho")}<span></span>
-    ${sel("Dobradiça", "dobradicaTipo", DOBRADICAS)}${sel("Acabamento", "dobradicaAcabamento", [["normal", "Normal"], ["inox", "Inox"]])}
+    ${sel("Dobradiça", "dobradicaAltura", ALTURAS_DOBRADICA)}${sel("Modelo da dobradiça", "dobradicaModelo", MODELOS_DOBRADICA)}<span></span>
+    ${sel("Pistão (basculante)", "pistaoId", [["", "Escolha..."], ...pr.pistoes.map((x) => [x.id, `${nomePistao(x)} — ${moeda(x.preco)}`])])}
+    ${sel("Kit porta de correr", "kitId", [["", "Escolha..."], ...pr.kits.map((x) => [x.id, `${x.nome} — ${moeda(x.preco)}`])])}
   </div></div>
 
   <div class="card"><h2 class="sec">Gavetas</h2><div class="grid g4">
@@ -478,19 +504,40 @@ function telaPeca() {
     ${Object.entries(GAVETAS).map(([k, g]) => inp("Altura " + g.label.toLowerCase() + " (cm)", "alturasGaveta." + k)).join("")}
     ${inp("Colunas de gavetas", "colunasGavetas", { small: "lado a lado" })}
     ${inp("Divisórias por gaveta", "divisoriasPorGaveta", { small: "tipo com divisórias" })}
-  </div></div>
+    ${sel("Corrediça", "corredicaTipo", tiposCor.length ? tiposCor : [["", "Cadastre na tabela"]], { cls: "span2" })}
+  </div><p class="muted mt">O tamanho da corrediça é escolhido sozinho pela profundidade do móvel.</p></div>
 
   <div class="card"><h2 class="sec">Puxador</h2><div class="grid g3">
-    ${sel("Tipo", "puxadorModo", [["unidade", "Puxador por unidade"], ["varao", "Varão / perfil por metro"], ["nenhum", "Sem puxador (cava / toque)"]], { rr: true })}
-    ${p.puxadorModo === "varao" ? sel("Modelo do varão", "varaoId", [["", pr.varoes.length ? "Escolha..." : "Cadastre na Tabela de Materiais"], ...pr.varoes.map((v) => [v.id, `${v.nome} — ${moeda(v.precoMetro)}/m`])]) + sel("Orientação", "varaoOrientacao", [["horizontal", "Horizontal"], ["vertical", "Vertical"]]) : ""}
+    ${sel("Modelo", "puxadorId", [["", "Sem puxador (cava / toque)"], ...pr.puxadores.map((x) => [x.id, `${x.nome} — ${moeda(x.preco)}${x.modo === "metro" ? "/m" : "/un"}`])], { rr: true, cls: "span2" })}
+    ${pux?.modo === "metro" ? sel("Orientação", "puxadorOrientacao", [["horizontal", "Horizontal"], ["vertical", "Vertical"]]) : ""}
   </div></div>` : ""}
 
-  <div class="card"><h2 class="sec">Metalon</h2>
-    <div id="metalon">${listaMetalonPeca()}</div>
-    <div class="row mt"><button class="btn sec sm" data-act="addMetalonPeca">＋ Adicionar perfil</button><span class="sp"></span>${chk("Pintar o metalon", "pintarMetalon")}</div>
+  ${temMdf ? `<div class="card"><h2 class="sec">Acabamento</h2><div class="grid g3">
+    ${sel("Acabamento", "acabamento", ACABAMENTOS, { rr: true })}
+    ${p.acabamento && p.acabamento !== "nenhum" ? inp("Área (m²)", "acabamentoM2", { small: "0 = automático (frentes)" }) : ""}
+  </div><p class="muted mt">A fita de borda é calculada sozinha em todas as peças.</p></div>` : ""}
+
+  <div class="card"><h2 class="sec">LED</h2><div class="grid g4">
+    ${sel("Fita de LED", "ledFitaId", [["", "Sem LED"], ...pr.ledFitas.map((x) => [x.id, `${nomeLed(x)} — ${moeda(x.precoRolo)}${+x.metrosRolo ? `/rolo ${x.metrosRolo} m` : "/m"}`])], { rr: true, cls: "span2" })}
+    ${p.ledFitaId ? inp("Metros de fita", "ledMetros") + sel("Fonte", "ledFonteId", [["", "Escolha..."], ...pr.ledFontes.map((x) => [x.id, `${x.nome} — ${moeda(x.preco)}`])]) + inp("Quantas fontes", "ledFontes") : ""}
+  </div></div>
+
+  <div class="card"><h2 class="sec">Vidro e espelho <small class="muted" style="text-transform:none;letter-spacing:0">(terceirizado)</small></h2>
+    ${+p.portasVidro || +p.portasEspelho ? `<p class="muted" style="margin-top:-6px">Medida das portas: ${num(dp.largura, 1)} × ${num(dp.altura, 1)} cm${+p.portasVidro ? ` · ${p.portasVidro} de vidro` : ""}${+p.portasEspelho ? ` · ${p.portasEspelho} com espelho` : ""}</p>` : ""}
+    ${(p.vidros || []).map((v, i) => `<div class="listrow" style="grid-template-columns:1.1fr .8fr .8fr .6fr 1fr auto">
+      ${sel("Tipo", `vidros.${i}.tipo`, [["vidro", "Vidro"], ["espelho", "Espelho"]])}
+      ${inp("Larg. (cm)", `vidros.${i}.largura`)}${inp("Alt. (cm)", `vidros.${i}.altura`)}${inp("Qtd", `vidros.${i}.qtd`)}
+      ${inp("Valor total (R$)", `vidros.${i}.valor`)}
+      <button class="btn ghost" data-act="rmVidro" data-i="${i}">🗑️</button></div>`).join("")}
+    <button class="btn sec sm" data-act="addVidro">＋ Adicionar vidro / espelho</button>
   </div>
 
-  <div class="card"><h2 class="sec">Outros itens</h2><p class="muted" style="margin-top:-6px">LED, tampo de pedra, vidro especial, rodízios... com o custo de cada um.</p>
+  <div class="card"><h2 class="sec">Metalon <small class="muted" style="text-transform:none;letter-spacing:0">(terceirizado)</small></h2><div class="grid g3">
+    ${inp("Valor do metalon (R$)", "metalonValor", { small: "já pintado" })}
+    ${inp("Descrição (opcional)", "metalonDescricao", { type: "text", cls: "span2", ph: "Ex: base e pés em metalon preto" })}
+  </div></div>
+
+  <div class="card"><h2 class="sec">Outros itens</h2><p class="muted" style="margin-top:-6px">Tampo de pedra, rodízios, acessórios... com o custo de cada um.</p>
     <div id="outros">${listaOutrosPeca()}</div>
     <button class="btn sec sm mt" data-act="addOutro">＋ Adicionar item</button>
   </div>`}
@@ -500,24 +547,15 @@ function telaPeca() {
   ${fixo ? `<div id="prev" hidden></div>` : `<div class="card"><h2 class="sec">Prévia desta peça</h2><div id="prev">${previaHtml()}</div></div>`}
 
   <div class="savebar"><a class="btn ghost" href="#/orcamento/${S.orc.id}">Cancelar</a><button class="btn lg" data-act="salvarPeca">💾 Salvar peça</button></div>`);
-  S.onChange = () => { document.getElementById("prev").innerHTML = previaHtml(); };
+  S.onChange = () => { const el = document.getElementById("prev"); if (el && !el.hidden) el.innerHTML = previaHtml(); };
 }
 
 function fotosHtml() {
   return `${(S.peca.fotos || []).map((f, i) => `<div class="foto"><img src="${esc(f)}" alt=""><button data-act="rmFoto" data-i="${i}">×</button></div>`).join("")}
   <label class="addfoto">＋ Foto<input type="file" accept="image/*" multiple hidden data-file="addFotoPeca"></label>`;
 }
-function listaMetalonPeca() {
-  const pr = precosDoOrc();
-  if (!S.peca.metalon.length) return `<p class="muted">Nenhum metalon nesta peça.</p>`;
-  return S.peca.metalon.map((m, i) => `<div class="listrow" style="grid-template-columns:2fr 1fr auto">
-    ${sel("Perfil", `metalon.${i}.perfilId`, [["", "Escolha..."], ...pr.metalon.map((x) => [x.id, x.nome])])}
-    ${inp("Metros lineares", `metalon.${i}.metros`)}
-    <button class="btn ghost" data-act="rmMetalonPeca" data-i="${i}">🗑️</button></div>`).join("");
-}
 function listaOutrosPeca() {
-  if (!S.peca.outros.length) return "";
-  return S.peca.outros.map((m, i) => `<div class="listrow" style="grid-template-columns:2fr 1fr auto">
+  return (S.peca.outros || []).map((m, i) => `<div class="listrow" style="grid-template-columns:2fr 1fr auto">
     ${inp("Descrição", `outros.${i}.descricao`, { type: "text" })}
     ${inp("Custo (R$)", `outros.${i}.valor`)}
     <button class="btn ghost" data-act="rmOutro" data-i="${i}">🗑️</button></div>`).join("");
@@ -527,25 +565,36 @@ function previaHtml() {
   const p = S.peca;
   const l = levantamentoPeca(p, pr);
   const q = Math.max(1, +p.quantidade || 1);
-  // custo desta peça sozinha (chapas proporcionais, sem arredondar)
-  const perda = 1 + pr.perdaPercent / 100;
   let custoChapas = 0;
-  for (const [id, a] of Object.entries(l.area)) { const c = pr.chapas.find((x) => x.id === id); if (c) custoChapas += (a * perda) / ((c.largura * c.altura) / 1e4) * c.preco; }
-  let custoMet = 0;
-  for (const [id, m] of Object.entries(l.metalon)) { const c = pr.metalon.find((x) => x.id === id); if (c && c.comprimento) custoMet += (m * perda) / (c.comprimento / 100) * c.precoBarra; }
-  const custo = (custoChapas + custoMet + l.custoDireto) * q;
+  for (const [id, a] of Object.entries(l.area)) { const c = pr.chapas.find((x) => x.id === id); if (c) custoChapas += a / ((c.largura * c.altura) / 1e4) * c.preco; }
+  let custoLed = 0;
+  for (const [id, m] of Object.entries(l.led)) { const f = pr.ledFitas.find((x) => x.id === id); if (f) custoLed += +f.metrosRolo ? (m / f.metrosRolo) * f.precoRolo : m * f.precoRolo; }
+  const custo = (custoChapas + custoLed + l.custoDireto) * q;
   const avisos = [];
   if (totalPortas(p) && (+p.portasVidro + +p.portasEspelho) > totalPortas(p)) avisos.push("Vidro + espelho é maior que o total de portas.");
   if (totalPortas(p) && totalGavetas(p) && p.estrutura === "caixaria") avisos.push("Tem portas e gavetas: a altura das portas desconta a altura das gavetas.");
+  if ((+p.portasVidro || +p.portasEspelho) && !(p.vidros || []).length) avisos.push("Tem porta de vidro/espelho: coloque o valor do terceirizado no quadro Vidro e espelho.");
+  const tag = (v, t) => `<span class="tag"><b>${v}</b> ${esc(t)}</span>`;
+  const tags = [
+    l.fita ? tag(num(l.fita * q, 1) + " m", "fita de borda") : "",
+    l.acabM2 ? tag(num(l.acabM2 * q, 1) + " m²", ACABAMENTOS[p.acabamento].toLowerCase()) : "",
+    l.dobradicas ? tag(l.dobradicas * q, `dobradiças ${ALTURAS_DOBRADICA[p.dobradicaAltura].toLowerCase()} ${MODELOS_DOBRADICA[p.dobradicaModelo].toLowerCase()}`) : "",
+    l.corredicas ? tag(l.corredicas * q, `pares ${nomeCorredica(l.corredica).toLowerCase()}`) : "",
+    l.pistoes ? tag(l.pistoes * q, l.pistao ? nomePistao(l.pistao).toLowerCase() : "pistões") : "",
+    l.kits ? tag(l.kits * q, "kit porta de correr") : "",
+    l.puxadoresUn ? tag(l.puxadoresUn * q, "puxadores") : "",
+    l.puxadorMetros ? tag(num(l.puxadorMetros * q, 1) + " m", l.pux.nome.toLowerCase()) : "",
+    Object.values(l.led)[0] ? tag(num(Object.values(l.led)[0] * q, 1) + " m", "LED") : "",
+    l.fontes ? tag(l.fontes * q, "fonte(s)") : "",
+    l.custos.vidros ? tag(moeda(l.custos.vidros * q), "vidro/espelho") : "",
+    l.custos.metalon ? tag(moeda(l.custos.metalon * q), "metalon") : "",
+  ].join("");
   return `<p style="margin-top:0"><b>${esc(descricaoTecnica(p, pr))}</b></p>
   <p class="muted">Custo aproximado de material${q > 1 ? ` (${q} un.)` : ""}: <b>${moeda(custo)}</b> · o valor final sai no orçamento, com as chapas somadas do projeto todo.</p>
   ${avisos.map((a) => `<div class="aviso">${esc(a)}</div>`).join("")}
   ${l.pecas.length ? `<table class="t"><tr><th>Peça</th><th class="r">Medida (cm)</th><th class="r">Qtd</th></tr>
   ${l.pecas.map((x) => `<tr><td>${esc(x.nome)}${x.material === "fundo" ? " <span class='badge'>6mm</span>" : ""}</td><td class="r">${num(x.largura, 1)} × ${num(x.altura, 1)}</td><td class="r">${x.qtd * q}</td></tr>`).join("")}</table>` : ""}
-  <div class="tags mt" style="margin-bottom:0">${[
-    [num(l.fita * q, 1) + " m", "fita"], [l.dobradicas * q, "dobradiças"], [l.corredicas * q, "pares corrediça"],
-    [l.puxadores * q, "puxadores"], [num(l.varaoMetros * q, 1) + " m", "varão"], [l.pistoes * q, "pistões"], [l.kitsCorrer * q, "kit correr"],
-    [num(l.metrosMetalon * q, 1) + " m", "metalon"]].filter(([v]) => parseFloat(String(v).replace(",", ".")) > 0).map(([v, t]) => `<span class="tag"><b>${v}</b> ${t}</span>`).join("")}</div>`;
+  ${tags ? `<div class="tags mt" style="margin-bottom:0">${tags}</div>` : ""}`;
 }
 
 // ---------------- foto + IA ----------------
@@ -583,20 +632,23 @@ function sanitizarPecaIA(raw, pr, fotos) {
   const base = novaPeca(uid(), pr);
   const p = normalizarPeca({ ...base, ...raw, id: base.id }, pr);
   const nn = (v, d = 0) => (Number.isFinite(+v) && +v >= 0 ? +v : d);
-  for (const k of ["largura", "altura", "profundidade", "prateleiras", "divisorias", "portasGiro", "portasBasculante", "portasCorrer", "portasVidro", "portasEspelho", "ripaLargura", "ripaEspaco"]) p[k] = nn(p[k], base[k]);
+  for (const k of ["largura", "altura", "profundidade", "prateleiras", "divisorias", "portasGiro", "portasBasculante", "portasCorrer", "portasVidro", "portasEspelho", "ripaLargura", "ripaEspaco", "ledMetros", "ledFontes"]) p[k] = nn(p[k], base[k]);
   p.quantidade = Math.max(1, Math.round(nn(p.quantidade, 1)));
   p.colunasGavetas = Math.max(1, Math.round(nn(p.colunasGavetas, 1)));
   for (const k of Object.keys(GAVETAS)) p.gavetas[k] = Math.round(nn(p.gavetas[k]));
   if (!TIPOS_MOVEL[p.tipo]) p.tipo = "outro";
-  if (!ESTRUTURAS[p.estrutura]) p.estrutura = "caixaria";
+  if (!ESTRUTURAS[p.estrutura] || p.estrutura === "valor_fixo") p.estrutura = "caixaria";
   if (!pr.chapas.some((c) => c.id === p.chapaId && c.tipo === "estrutural")) p.chapaId = base.chapaId;
   if (!pr.chapas.some((c) => c.id === p.chapaFundoId && c.tipo === "fundo")) p.chapaFundoId = base.chapaFundoId;
-  if (!DOBRADICAS[p.dobradicaTipo]) p.dobradicaTipo = base.dobradicaTipo;
-  if (!["normal", "inox"].includes(p.dobradicaAcabamento)) p.dobradicaAcabamento = "normal";
-  if (!["unidade", "varao", "nenhum"].includes(p.puxadorModo)) p.puxadorModo = "unidade";
-  p.metalon = p.metalon.filter((m) => pr.metalon.some((x) => x.id === m.perfilId)).map((m) => ({ perfilId: m.perfilId, metros: nn(m.metros) }));
-  p.outros = p.outros.map((o) => ({ descricao: String(o.descricao || ""), valor: nn(o.valor) }));
-  if (p.estrutura !== "caixaria") p.profundidade = p.profundidade || 0;
+  if (p.puxadorId && !pr.puxadores.some((x) => x.id === p.puxadorId)) p.puxadorId = base.puxadorId;
+  if (!pr.pistoes.some((x) => x.id === p.pistaoId)) p.pistaoId = base.pistaoId;
+  if (!pr.kits.some((x) => x.id === p.kitId)) p.kitId = base.kitId;
+  if (!pr.corredicas.some((x) => x.tipo === p.corredicaTipo)) p.corredicaTipo = base.corredicaTipo;
+  if (p.ledFitaId && !pr.ledFitas.some((x) => x.id === p.ledFitaId)) p.ledFitaId = "";
+  if (!ACABAMENTOS[p.acabamento]) p.acabamento = "nenhum";
+  p.metalonValor = 0; p.precoManual = 0;
+  p.vidros = []; p.outros = p.outros.map((o) => ({ descricao: String(o.descricao || ""), valor: nn(o.valor) }));
+  if (raw.temMetalon && !p.metalonDescricao) p.metalonDescricao = "estrutura em metalon";
   p.fotos = fotos.slice();
   return p;
 }
@@ -607,60 +659,66 @@ function telaMateriais() {
   S.view = telaMateriais;
   S.ctx = S.ed;
   const e = S.ed;
+  const lista = (chave, filtro, cols, campos, addLabel, addTipo) => {
+    const linhas = e[chave].map((x, i) => [x, i]).filter(([x]) => !filtro || filtro(x));
+    return `${linhas.length ? "" : `<p class="muted">Nenhum cadastrado.</p>`}
+    ${linhas.map(([x, i]) => `<div class="listrow" style="grid-template-columns:${cols} auto">${campos(i, x)}
+      <button class="btn ghost" data-act="rmItem" data-lista="${chave}" data-i="${i}">🗑️</button></div>`).join("")}
+    <button class="btn sec sm" data-act="addItem" data-lista="${addTipo || chave}">＋ ${addLabel}</button>`;
+  };
+  const chapaCampos = (i) => `${inp("Nome / padrão", `chapas.${i}.nome`, { type: "text" })}${inp("Preço da chapa (R$)", `chapas.${i}.preco`)}${inp("Largura (cm)", `chapas.${i}.largura`)}${inp("Altura (cm)", `chapas.${i}.altura`)}`;
+  const cel = (path) => `<input class="in" type="number" inputmode="decimal" step="any" data-b="${path}" value="${esc(get(e, path) ?? "")}">`;
   shell("mat", `
   <div class="head"><div><h1>Tabela de Materiais</h1><p>Valores base para os cálculos de marcenaria</p></div>
     <button class="btn sec" data-act="restaurar">↺ Restaurar padrões</button></div>
 
   <div class="card accent"><h2 class="sec">Chapas de MDF</h2>
-    <p class="muted" style="margin-top:-6px">Cadastre todos os padrões que você usa (Branco, Concrete, Freijó, Âmago...). Estrutural = 15/18mm; Fundo = 6mm.</p>
-    ${e.chapas.map((c, i) => `<div class="listrow" style="grid-template-columns:2.4fr 1.1fr 1fr .8fr .8fr auto">
-      ${inp("Nome / padrão", `chapas.${i}.nome`, { type: "text" })}
-      ${sel("Uso", `chapas.${i}.tipo`, [["estrutural", "Estrutural"], ["fundo", "Fundo 6mm"]])}
-      ${inp("Preço chapa (R$)", `chapas.${i}.preco`)}
-      ${inp("Larg. (cm)", `chapas.${i}.largura`)}
-      ${inp("Alt. (cm)", `chapas.${i}.altura`)}
-      <button class="btn ghost" data-act="rmItem" data-lista="chapas" data-i="${i}">🗑️</button></div>`).join("")}
-    <button class="btn sec sm" data-act="addChapa">＋ Adicionar chapa</button>
+    ${lista("chapas", (c) => c.tipo !== "fundo", "2.4fr 1fr .8fr .8fr", chapaCampos, "Adicionar chapa", "chapa_estrutural")}
   </div>
 
-  <div class="card"><h2 class="sec">Ferragens e acabamentos</h2><div class="grid g4">
-    ${inp("Fita de borda (R$/m)", "fitaPorMetro")}
-    ${inp("Corrediça telescópica (R$/par)", "corredicaPar")}
-    ${inp("Kit porta de correr (R$/kit)", "kitCorrer")}
-    ${inp("Pistão basculante (R$/un)", "pistao")}
-    ${inp("Puxador por unidade (R$)", "puxadorUnidade")}
-    ${inp("Vidro (R$/m²)", "vidroM2")}
-    ${inp("Espelho (R$/m²)", "espelhoM2")}
+  <div class="card"><h2 class="sec">Chapas 6mm — fundo e outros usos</h2>
+    ${lista("chapas", (c) => c.tipo === "fundo", "2.4fr 1fr .8fr .8fr", chapaCampos, "Adicionar chapa 6mm", "chapa_fundo")}
+  </div>
+
+  <div class="card"><h2 class="sec">Acabamentos</h2><div class="grid g3">
+    ${inp("Fita de borda (R$/metro)", "fitaPorMetro", { small: "usada em todos os móveis" })}
+    ${inp("Pintura (R$/m²)", "tintaM2")}
+    ${inp("Laqueamento (R$/m²)", "lacaM2")}
   </div></div>
 
-  <div class="card"><h2 class="sec">Dobradiças</h2><div class="grid g2 stack">
-    <div><p class="muted" style="margin-top:0"><b>Normal</b> (R$/un)</p><div class="grid g2">${Object.entries(DOBRADICAS).map(([k, l]) => inp(l, `dobradicas.normal.${k}`)).join("")}</div></div>
-    <div><p class="muted" style="margin-top:0"><b>Inox</b> (R$/un)</p><div class="grid g2">${Object.entries(DOBRADICAS).map(([k, l]) => inp(l, `dobradicas.inox.${k}`)).join("")}</div></div>
-  </div></div>
+  <div class="card"><h2 class="sec">Ferragens</h2>
+    <p class="muted" style="margin:0 0 8px"><b>Dobradiças</b> (R$ por unidade)</p>
+    <div style="overflow-x:auto"><table class="t"><tr><th></th>${Object.values(MODELOS_DOBRADICA).map((m) => `<th>${m}</th>`).join("")}</tr>
+    ${Object.entries(ALTURAS_DOBRADICA).map(([a, al]) => `<tr><td><b>${al}</b></td>${Object.keys(MODELOS_DOBRADICA).map((m) => `<td>${cel(`dobradicas.${m}.${a}`)}</td>`).join("")}</tr>`).join("")}</table></div>
 
-  <div class="card"><h2 class="sec">Puxador varão — modelos por metro</h2>
-    ${e.varoes.length ? "" : `<p class="muted">Nenhum modelo cadastrado ainda.</p>`}
-    ${e.varoes.map((v, i) => `<div class="listrow" style="grid-template-columns:2fr 1fr auto">
-      ${inp("Modelo / cor", `varoes.${i}.nome`, { type: "text" })}${inp("R$ por metro", `varoes.${i}.precoMetro`)}
-      <button class="btn ghost" data-act="rmItem" data-lista="varoes" data-i="${i}">🗑️</button></div>`).join("")}
-    <button class="btn sec sm" data-act="addVarao">＋ Adicionar modelo</button>
+    <p class="muted" style="margin:18px 0 8px"><b>Corrediças</b> (R$ por par) — cadastre cada tipo e tamanho</p>
+    ${lista("corredicas", null, "1.6fr .8fr 1fr", (i) => `${sel("Tipo", `corredicas.${i}.tipo`, TIPOS_CORREDICA)}${inp("Tamanho (cm)", `corredicas.${i}.tamanho`)}${inp("Preço do par (R$)", `corredicas.${i}.preco`)}`, "Adicionar corrediça")}
+
+    <p class="muted" style="margin:18px 0 8px"><b>Pistões</b> (porta basculante)</p>
+    ${lista("pistoes", null, "1.2fr .8fr 1fr", (i) => `${sel("Tipo", `pistoes.${i}.tipo`, TIPOS_PISTAO)}${inp("Força (N)", `pistoes.${i}.forca`)}${inp("Preço (R$)", `pistoes.${i}.preco`)}`, "Adicionar pistão")}
+
+    <p class="muted" style="margin:18px 0 8px"><b>Kits de porta de correr</b></p>
+    ${lista("kits", null, "2fr 1fr", (i) => `${inp("Nome do kit", `kits.${i}.nome`, { type: "text" })}${inp("Preço (R$)", `kits.${i}.preco`)}`, "Adicionar kit")}
   </div>
 
-  <div class="card"><h2 class="sec">Metalon</h2>
-    ${e.metalon.map((m, i) => `<div class="listrow" style="grid-template-columns:2fr 1fr 1fr auto">
-      ${inp("Perfil", `metalon.${i}.nome`, { type: "text" })}${inp("Preço da barra (R$)", `metalon.${i}.precoBarra`)}${inp("Barra (cm)", `metalon.${i}.comprimento`)}
-      <button class="btn ghost" data-act="rmItem" data-lista="metalon" data-i="${i}">🗑️</button></div>`).join("")}
-    <button class="btn sec sm" data-act="addMetalon">＋ Adicionar perfil</button>
-    <div class="grid g3 mt">${inp("Pintura do metalon (R$/metro)", "pinturaMetalonPorMetro")}</div>
+  <div class="card"><h2 class="sec">Puxadores</h2>
+    ${lista("puxadores", null, "2fr 1.1fr 1fr", (i) => `${inp("Modelo", `puxadores.${i}.nome`, { type: "text" })}${sel("Cobrança", `puxadores.${i}.modo`, [["metro", "Por metro"], ["unidade", "Por unidade"]])}${inp("Preço (R$)", `puxadores.${i}.preco`)}`, "Adicionar puxador")}
   </div>
 
-  <div class="card"><h2 class="sec">Perda, mão de obra e margem</h2><div class="grid g4">
-    ${inp("Perda nas chapas e metalon (%)", "perdaPercent", { cls: "span2" })}
-    ${inp("Margem padrão (%)", "margemPercent", { cls: "span2", small: "150% = custo × 2,5" })}
-    ${sel("Mão de obra", "maoDeObra.modo", [["nenhum", "Já está dentro da margem"], ["por_chapa", "Valor por chapa estrutural"], ["percentual", "% sobre o material"]], { rr: true, cls: "span2" })}
-    ${e.maoDeObra.modo !== "nenhum" ? inp(e.maoDeObra.modo === "por_chapa" ? "R$ por chapa" : "% sobre material", "maoDeObra.valor", { cls: "span2" }) : ""}
+  <div class="card"><h2 class="sec">LED</h2>
+    <p class="muted" style="margin:0 0 8px"><b>Fitas</b> — o app soma os metros do projeto e arredonda em rolos</p>
+    ${lista("ledFitas", null, "1.6fr 1.2fr .8fr 1fr", (i) => `${inp("Fita", `ledFitas.${i}.nome`, { type: "text" })}${sel("Cor", `ledFitas.${i}.cor`, CORES_LED)}${inp("Metros/rolo", `ledFitas.${i}.metrosRolo`)}${inp("Preço do rolo (R$)", `ledFitas.${i}.precoRolo`)}`, "Adicionar fita")}
+    <p class="muted" style="margin:18px 0 8px"><b>Fontes</b></p>
+    ${lista("ledFontes", null, "2fr 1fr", (i) => `${inp("Fonte", `ledFontes.${i}.nome`, { type: "text" })}${inp("Preço (R$)", `ledFontes.${i}.preco`)}`, "Adicionar fonte")}
   </div>
-  <p class="muted mt">Margem padrão vale para orçamentos novos. Cada orçamento pode ter a sua margem.</p></div>
+
+  <div class="card"><h2 class="sec">Mão de obra e lucro</h2><div class="grid g3">
+    ${inp("Custo da equipe por dia (R$)", "maoDeObraDia", { small: "salários + encargos ÷ dias" })}
+    ${inp("Multiplicador padrão", "multiplicador", { small: "ex.: 2 · 2,5 · 3" })}
+    <span></span>
+    ${chk("Multiplicar também vidro, espelho e metalon", "multiplicarTerceirizados", { cls: "full" })}
+  </div>
+  <p class="muted mt">Preço = (material + mão de obra) × multiplicador + frete + extras. Vidro, espelho, metalon, frete e extras não têm preço fixo: você coloca o valor do terceirizado em cada orçamento.</p></div>
 
   <div class="savebar"><span class="status-salvo" id="salvo"></span><button class="btn lg" data-act="salvarMateriais">💾 Salvar tabela</button></div>`);
   S.onChange = () => { const s = document.getElementById("salvo"); if (s) s.textContent = "Alterações não salvas"; };
@@ -753,8 +811,11 @@ const ACOES = {
       document.getElementById("fotos").innerHTML = fotosHtml(); toast("Foto adicionada");
     } catch (e) { toast(e.message, true); }
   },
-  addMetalonPeca() { S.peca.metalon.push({ perfilId: precosDoOrc().metalon[0]?.id || "", metros: 0 }); rerender(); },
-  rmMetalonPeca(b) { S.peca.metalon.splice(+b.dataset.i, 1); rerender(); },
+  addVidro() { (S.peca.vidros ||= []).push({ tipo: +S.peca.portasEspelho && !+S.peca.portasVidro ? "espelho" : "vidro", largura: 0, altura: 0, qtd: 1, valor: 0 }); rerender(); },
+  rmVidro(b) { S.peca.vidros.splice(+b.dataset.i, 1); rerender(); },
+  addExtra() { (S.orc.custos.extras ||= []).push({ descricao: "", valor: 0 }); telaOrcamento(); },
+  rmExtra(b) { S.orc.custos.extras.splice(+b.dataset.i, 1); salvarAgora(); telaOrcamento(); },
+  setMult(b) { S.orc.condicoes.multiplicador = +b.dataset.v; salvarAgora(); rerender(); },
   addOutro() { S.peca.outros.push({ descricao: "", valor: 0 }); rerender(); },
   rmOutro(b) { S.peca.outros.splice(+b.dataset.i, 1); rerender(); },
 
@@ -772,8 +833,11 @@ const ACOES = {
       const r = await db.analisarMovel({
         descricao: ia.descricao, imagens: ia.fotos,
         chapas: pr.chapas.map(({ id, nome, tipo }) => ({ id, nome, tipo })),
-        perfis: pr.metalon.map(({ id, nome }) => ({ id, nome })),
-        varoes: pr.varoes.map(({ id, nome }) => ({ id, nome })),
+        puxadores: pr.puxadores.map(({ id, nome, modo }) => ({ id, nome: `${nome} (${modo === "metro" ? "por metro" : "por unidade"})` })),
+        corredicas: [...new Set(pr.corredicas.map((c) => c.tipo))].map((t) => ({ id: t, nome: TIPOS_CORREDICA[t] || t })),
+        pistoes: pr.pistoes.map((x) => ({ id: x.id, nome: nomePistao(x) })),
+        kits: pr.kits.map(({ id, nome }) => ({ id, nome })),
+        ledFitas: pr.ledFitas.map((x) => ({ id: x.id, nome: nomeLed(x) })),
       });
       ia.resultado = { ...r, pecas: (r.pecas || []).map((p) => sanitizarPecaIA(p, pr, [])) };
       ia.sel = ia.resultado.pecas.map(() => true);
@@ -798,12 +862,26 @@ const ACOES = {
     } catch (e) { toast(e.message, true); b.disabled = false; }
   },
 
-  addChapa() { S.ed.chapas.push({ id: "ch_" + uid(), nome: "MDF ", tipo: "estrutural", preco: 0, largura: 275, altura: 183 }); rerender(); },
-  addVarao() { S.ed.varoes.push({ id: "var_" + uid(), nome: "", precoMetro: 0 }); rerender(); },
-  addMetalon() { S.ed.metalon.push({ id: "met_" + uid(), nome: "Metalon ", precoBarra: 0, comprimento: 600 }); rerender(); },
+  addItem(b) {
+    const id = uid();
+    const modelos = {
+      chapa_estrutural: ["chapas", { id: "ch_" + id, nome: "MDF ", tipo: "estrutural", preco: 0, largura: 275, altura: 183 }],
+      chapa_fundo: ["chapas", { id: "ch_" + id, nome: "MDF 6mm ", tipo: "fundo", preco: 0, largura: 275, altura: 183 }],
+      corredicas: ["corredicas", { id: "cor_" + id, tipo: "telescopica", tamanho: 45, preco: 0 }],
+      pistoes: ["pistoes", { id: "pis_" + id, tipo: "normal", forca: 80, preco: 0 }],
+      kits: ["kits", { id: "kit_" + id, nome: "Kit ", preco: 0 }],
+      puxadores: ["puxadores", { id: "pux_" + id, nome: "Puxador ", modo: "metro", preco: 0 }],
+      ledFitas: ["ledFitas", { id: "led_" + id, nome: "Fita LED 12V", cor: "quente", metrosRolo: 5, precoRolo: 0 }],
+      ledFontes: ["ledFontes", { id: "fonte_" + id, nome: "Fonte 12V ", preco: 0 }],
+    };
+    const [lista, item] = modelos[b.dataset.lista];
+    S.ed[lista].push(item); rerender();
+    const s = document.getElementById("salvo"); if (s) s.textContent = "Alterações não salvas";
+  },
   rmItem(b) {
     const l = b.dataset.lista;
-    if (l === "chapas" && S.ed.chapas.length <= 1) return toast("Precisa ter pelo menos uma chapa.", true);
+    const item = S.ed[l][+b.dataset.i];
+    if (l === "chapas" && S.ed.chapas.filter((c) => c.tipo === item.tipo).length <= 1) return toast("Precisa ter pelo menos uma chapa deste tipo.", true);
     if (!confirm("Remover este item da tabela?")) return;
     S.ed[l].splice(+b.dataset.i, 1); rerender();
   },

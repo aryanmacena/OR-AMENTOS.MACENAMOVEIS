@@ -26,9 +26,11 @@ export function condicoesDoOrcamento(orc, precos) {
 
 export function calcularDoOrcamento(orc, precos) {
   const pr = normalizarPrecos(precos);
+  const c = orc.condicoes || {};
+  const mult = +c.multiplicador > 0 ? +c.multiplicador : orc.margem_percent != null ? 1 + orc.margem_percent / 100 : pr.multiplicador;
   return calcularOrcamento({
-    pecas: orc.pecas, custos: orc.custos, margemPercent: orc.margem_percent ?? pr.margemPercent,
-    desconto: orc.desconto, valorAmbiente: orc.condicoes?.valorAmbiente,
+    pecas: orc.pecas, custos: orc.custos, multiplicador: mult,
+    desconto: orc.desconto, valorAmbiente: c.valorAmbiente,
   }, pr);
 }
 
