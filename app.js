@@ -115,17 +115,34 @@ function rerender() { const y = scrollY; S.view?.(); scrollTo(0, y); }
 function shell(aba, html) {
   const nav = [["orc", "#/", "📋", "Orçamentos"], ["vis", "#/visitas", "📐", "Visitas"], ["mat", "#/materiais", "🧰", "Tabela de Materiais"], ["cfg", "#/config", "⚙️", "Configurações"]];
   root.innerHTML = `
-  <div class="topbar"><div class="brand"><div class="logo">M</div><div><b>MACENA</b><small>MÓVEIS PLANEJADOS</small></div></div></div>
+  <div class="topbar"><div class="brand"><div class="logo">M</div><div><b>MACENA</b><small>MÓVEIS PLANEJADOS</small></div></div><span class="sp"></span><button class="sync" data-act="sincronizar"></button></div>
   <div class="app">
     <aside class="side">
       <div class="brand"><div class="logo">M</div><div><b>MACENA</b><small>MÓVEIS PLANEJADOS</small></div></div>
       <nav class="nav">${nav.map(([k, h, i, l]) => `<a href="${h}" class="${aba === k ? "on" : ""}">${i} ${l}</a>`).join("")}</nav>
+      <button class="sync" data-act="sincronizar"></button>
       <div class="foot">${db.DEMO ? "Modo demonstração" : esc(S.user?.email || "")}${db.DEMO ? "" : `<br><button data-act="sair">Sair</button>`}</div>
     </aside>
     <main class="main">${db.DEMO ? `<div class="demo"><b>Modo demonstração:</b> os dados ficam só neste navegador. Para usar de verdade, ligue o Supabase (veja o passo a passo).</div>` : ""}${html}</main>
   </div>
   <nav class="bottomnav">${nav.map(([k, h, i, l]) => `<a href="${h}" class="${aba === k ? "on" : ""}"><span>${i}</span>${l.replace("Tabela de ", "")}</a>`).join("")}</nav>`;
+  pintarSync();
 }
+
+// ---------------- indicador de sincronização ----------------
+function textoSync(s) {
+  if (s.demo) return ["", ""];
+  if (s.sincronizando) return ["🔄 Enviando alterações...", "env"];
+  if (!s.online) return [s.pendentes ? `🟠 Sem internet · ${s.pendentes} para enviar` : "🟠 Sem internet · salvando no aparelho", "off"];
+  if (s.erro) return [`⚠️ ${s.erro}`, "err"];
+  if (s.pendentes) return [`🔄 ${s.pendentes} para enviar`, "env"];
+  return ["🟢 Tudo sincronizado", "ok"];
+}
+function pintarSync(s = db.statusSync()) {
+  const [t, c] = textoSync(s);
+  document.querySelectorAll(".sync").forEach((el) => { el.textContent = t; el.className = `sync ${c}`; el.hidden = !t; });
+}
+db.aoMudarSync((s) => pintarSync(s));
 
 // ---------------- roteador ----------------
 async function route() {
@@ -137,7 +154,7 @@ async function route() {
     if (pendente && S.orc) await salvarAgora();
     if (!S.user) S.user = await db.usuarioAtual();
     if (!S.user) return telaLogin();
-    if (!S.precos) S.precos = normalizarPrecos(await db.carregarConfig());
+    if (!S.precos) { S.precos = normalizarPrecos(await db.carregarConfig()); db.sincronizar(); }
     const p = (location.hash.slice(1) || "/").split("/").filter(Boolean);
     if (!p.length) return await abrirLista();
     if (p[0] === "orcamento" && p[1]) {
@@ -180,6 +197,7 @@ function telaLogin() {
       <label class="f"><span>E-mail</span><input class="in" type="email" name="email" autocomplete="username" required></label>
       <label class="f"><span>Senha</span><input class="in" type="password" name="senha" autocomplete="current-password" required></label>
       <button class="btn lg" type="submit">Entrar</button>
+      ${navigator.onLine === false ? `<p class="muted" style="margin:0">Sem internet agora. O primeiro login precisa de conexão; depois o app funciona offline.</p>` : ""}
     </div></form></div>`;
   document.getElementById("flogin").onsubmit = async (e) => {
     e.preventDefault();
@@ -955,9 +973,11 @@ function telaEsboco() {
         <button class="tool" data-act="baixarEsboco" title="Salvar imagem"><span>⬇</span><small>Imagem</small></button>
       </div>
       <span class="status-salvo" id="salvo">✓ Salvo</span>
+      <button class="sync" data-act="sincronizar"></button>
     </div>
     <div class="ecanvas"><canvas id="quadro"></canvas></div>
   </div>`;
+  pintarSync();
   S.onChange = () => agendarSalvarVisita();
   S.quadro = new Quadro(document.getElementById("quadro"), e.formas || [], {
     aoMudar: (formas) => { e.formas = formas; agendarSalvarVisita(); },
@@ -967,7 +987,8 @@ function telaEsboco() {
 
 // ---------------- ações ----------------
 const ACOES = {
-  async sair() { await db.sair(); S.user = null; S.precos = null; location.hash = "#/"; route(); },
+  async sair() { if ((await db.sair()) === false) return; S.user = null; S.precos = null; location.hash = "#/"; route(); },
+  sincronizar() { if (!db.online()) return toast("Sem internet agora. As alterações estão guardadas no aparelho e vão ser enviadas sozinhas quando a conexão voltar."); db.sincronizar(); },
   novoForm() { S.novo = true; telaLista(); },
   cancelNovo() { S.novo = false; telaLista(); },
   filtro(b) { S.filtro = b.dataset.v; telaLista(); },

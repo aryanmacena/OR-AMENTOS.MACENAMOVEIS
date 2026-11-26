@@ -236,3 +236,15 @@ body.modo-esboco { background: #e9e4de; overscroll-behavior: none; }
 .ecanvas { flex: 1; display: flex; justify-content: center; align-items: flex-start; padding: 10px; }
 .ecanvas canvas { background: #fff; border-radius: 6px; box-shadow: 0 2px 14px rgba(0, 0, 0, .15); touch-action: none; cursor: crosshair; }
 @media (max-width: 700px) { .ebar .tool small { display: none; } .ebar .tool { min-width: 40px; } .ebar .nome { width: 120px; } }
+
+/* Indicador de sincronização */
+.sync { border: 0; background: rgba(255,255,255,.08); color: #e9dfd6; border-radius: 99px; padding: 6px 11px; font-size: 12px; font-weight: 700; cursor: pointer; text-align: left; margin: 0 4px 10px; }
+.side .sync { margin-top: auto; }
+.side .sync + .foot { margin-top: 0; }
+.sync.off { background: #5a3a12; color: #ffd79a; }
+.sync.env { background: #23384f; color: #bcd8f5; }
+.sync.err { background: #5a1f17; color: #ffc2b8; }
+.sync.ok { background: rgba(47,125,79,.25); color: #b6e8c8; }
+.topbar .sync { margin: 0; font-size: 11px; padding: 5px 9px; }
+.ebar .sync { margin: 0; }
+.topbar { padding-top: max(10px, env(safe-area-inset-top)); }
