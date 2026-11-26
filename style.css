@@ -199,3 +199,40 @@ details.card[open] > summary::after { content: "▴"; }
 .gcab b { color: var(--primary-d); font-size: 14px; letter-spacing: 0; }
 /* Em telas grandes, mostra o nome dos campos só na primeira linha de cada lista */
 @media (min-width: 701px) { .listrow + .listrow label.f > span { display: none; } .listrow + .listrow { margin-top: -2px; } }
+
+/* ---------- Visitas ---------- */
+.oitem .num.vis { width: 64px; height: 48px; overflow: hidden; background: #f3ede7; font-size: 20px; }
+.oitem .num.vis img { width: 100%; height: 100%; object-fit: cover; }
+.badge.v-agendada { background: #e3edf9; color: #2b5d9b; }
+.badge.v-realizada { background: #e1f2e7; color: var(--ok); }
+.badge.v-cancelada { background: #f1ece8; color: #8a7d74; }
+.esbocos { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.esb { position: relative; display: block; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; text-decoration: none; color: var(--text); }
+.esb img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-bottom: 1px solid var(--line); }
+.esb span { display: block; padding: 8px 10px; font-weight: 700; font-size: 13.5px; }
+.esb .x { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, .55); color: #fff; cursor: pointer; font-size: 15px; }
+.esb.novo { display: grid; place-items: center; aspect-ratio: 4 / 3.6; border: 2px dashed #dccbbc; background: #fffaf6; color: var(--primary-d); text-align: center; }
+.esb.novo b { font-size: 34px; display: block; }
+.foto.grande { width: 132px; height: 100px; }
+.foto.grande a { display: block; width: 100%; height: 100%; }
+.modal { position: fixed; inset: 0; background: rgba(20, 12, 8, .45); display: grid; place-items: center; z-index: 200; padding: 16px; }
+.modal .card { width: 100%; max-width: 380px; margin: 0; }
+
+/* Editor de esboço em tela cheia */
+body.modo-esboco { background: #e9e4de; overscroll-behavior: none; }
+.esboco { display: flex; flex-direction: column; min-height: 100vh; }
+.ebar { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; background: var(--side); color: #fff; padding-top: max(8px, env(safe-area-inset-top)); }
+.ebar .btn.ghost { color: #e9dfd6; }
+.ebar .btn.ghost:hover { background: var(--side-2); color: #fff; }
+.ebar .nome { width: 170px; padding: 7px 10px; font-size: 14px; background: #2a201a; border-color: #3a2e26; color: #fff; }
+.ebar .grupo { display: flex; gap: 4px; align-items: center; background: #2a201a; border-radius: 10px; padding: 4px; }
+.ebar .tool { border: 0; background: transparent; color: #e9dfd6; border-radius: 8px; min-width: 52px; padding: 4px 6px; cursor: pointer; display: flex; flex-direction: column; align-items: center; line-height: 1.1; }
+.ebar .tool span { font-size: 19px; font-weight: 800; }
+.ebar .tool small { font-size: 10px; opacity: .85; margin-top: 2px; }
+.ebar .tool.on { background: var(--primary); color: #fff; }
+.ebar .cor { width: 28px; height: 28px; border-radius: 50%; border: 3px solid #2a201a; cursor: pointer; margin: 0 2px; }
+.ebar .cor.on { border-color: #fff; box-shadow: 0 0 0 2px var(--primary); }
+.ebar .status-salvo { color: #b9a99c; margin-left: auto; }
+.ecanvas { flex: 1; display: flex; justify-content: center; align-items: flex-start; padding: 10px; }
+.ecanvas canvas { background: #fff; border-radius: 6px; box-shadow: 0 2px 14px rgba(0, 0, 0, .15); touch-action: none; cursor: crosshair; }
+@media (max-width: 700px) { .ebar .tool small { display: none; } .ebar .tool { min-width: 40px; } .ebar .nome { width: 120px; } }

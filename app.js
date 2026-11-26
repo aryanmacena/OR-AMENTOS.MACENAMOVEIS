@@ -5,6 +5,7 @@ import {
   GAVETAS, STATUS, PRECOS_PADRAO, normalizarPrecos, novaPeca, normalizarPeca, levantamentoPeca, descricaoTecnica,
   totalPortas, totalGavetas, dimensoesPortas, moeda, num, nomeItem, nomePistao, nomeCorredica, nomeLed,
 } from "./calc.js";
+import { Quadro, paraImagem } from "./esboco.js";
 import { abrirPdf, abrirWhatsApp, condicoesDoOrcamento, calcularDoOrcamento, pagamento } from "./pdf.js";
 
 const root = document.getElementById("root");
@@ -112,7 +113,7 @@ function rerender() { const y = scrollY; S.view?.(); scrollTo(0, y); }
 
 // ---------------- estrutura da página ----------------
 function shell(aba, html) {
-  const nav = [["orc", "#/", "📋", "Orçamentos"], ["mat", "#/materiais", "🧰", "Tabela de Materiais"], ["cfg", "#/config", "⚙️", "Configurações"]];
+  const nav = [["orc", "#/", "📋", "Orçamentos"], ["vis", "#/visitas", "📐", "Visitas"], ["mat", "#/materiais", "🧰", "Tabela de Materiais"], ["cfg", "#/config", "⚙️", "Configurações"]];
   root.innerHTML = `
   <div class="topbar"><div class="brand"><div class="logo">M</div><div><b>MACENA</b><small>MÓVEIS PLANEJADOS</small></div></div></div>
   <div class="app">
@@ -129,7 +130,10 @@ function shell(aba, html) {
 // ---------------- roteador ----------------
 async function route() {
   S.onChange = null;
+  if (S.quadro) { S.quadro.destruir(); S.quadro = null; }
+  document.body.classList.remove("modo-esboco");
   try {
+    if (pendenteVis && S.visita) await salvarVisitaAgora();
     if (pendente && S.orc) await salvarAgora();
     if (!S.user) S.user = await db.usuarioAtual();
     if (!S.user) return telaLogin();
@@ -147,6 +151,16 @@ async function route() {
       return abrirOrcamento();
     }
     if (p[0] === "materiais") return abrirMateriais();
+    if (p[0] === "visitas") return await abrirVisitas();
+    if (p[0] === "visita" && p[1]) {
+      if (!S.visita || S.visita.id !== p[1] || !p[2]) {
+        const v = await db.obterVisita(p[1]);
+        if (!v) { toast("Visita não encontrada.", true); location.hash = "#/visitas"; return; }
+        S.visita = v;
+      }
+      if (p[2] === "esboco" && p[3]) return abrirEsboco(p[3]);
+      return telaVisita();
+    }
     if (p[0] === "config") return abrirConfig();
     location.hash = "#/";
   } catch (e) {
@@ -754,6 +768,203 @@ function telaConfig() {
   S.onChange = () => { const s = document.getElementById("salvo"); if (s) s.textContent = "Alterações não salvas"; };
 }
 
+
+// ---------------- visitas ----------------
+const STATUS_VISITA = { agendada: "Agendada", realizada: "Realizada", cancelada: "Cancelada" };
+const dataCurta = (d) => (d ? new Date(d + "T12:00:00").toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" }) : "");
+
+function pedirTexto(titulo, valor = "") {
+  return new Promise((ok) => {
+    const m = document.createElement("div");
+    m.className = "modal";
+    m.innerHTML = `<form class="card"><label class="f"><span>${esc(titulo)}</span><input class="in" value="${esc(valor)}" autocomplete="off"></label>
+      <div class="row end mt"><button type="button" class="btn ghost">Cancelar</button><button class="btn">OK</button></div></form>`;
+    document.body.appendChild(m);
+    const input = m.querySelector("input");
+    setTimeout(() => input.focus(), 30);
+    const fim = (v) => { m.remove(); ok(v); };
+    m.querySelector("form").onsubmit = (e) => { e.preventDefault(); fim(input.value); };
+    m.querySelector(".btn.ghost").onclick = () => fim(null);
+  });
+}
+
+let salvarVisT, pendenteVis = false;
+function agendarSalvarVisita() {
+  pendenteVis = true;
+  const st = document.getElementById("salvo"); if (st) st.textContent = "Salvando...";
+  clearTimeout(salvarVisT);
+  salvarVisT = setTimeout(salvarVisitaAgora, 800);
+}
+async function salvarVisitaAgora() {
+  clearTimeout(salvarVisT); pendenteVis = false;
+  try {
+    await db.salvarVisita(S.visita);
+    const st = document.getElementById("salvo"); if (st) st.textContent = "✓ Salvo";
+  } catch (e) { toast("Não salvou a visita: " + e.message, true); }
+}
+
+async function abrirVisitas() {
+  S.visitas = await db.listarVisitas();
+  S.novaVis = false;
+  S.filtroVis = S.filtroVis || "todas";
+  S.buscaVis = S.buscaVis || "";
+  telaVisitas();
+}
+function miniaturaVisita(v) {
+  const e = (v.esbocos || []).find((x) => (x.formas || []).length);
+  if (e) return paraImagem(e.formas, 240);
+  return v.fotos?.[0] || "";
+}
+function listaVisitasHtml() {
+  const q = (S.buscaVis || "").toLowerCase();
+  const itens = S.visitas.filter((v) => (S.filtroVis === "todas" || v.status === S.filtroVis) && (!q || `${v.cliente_nome} ${v.titulo} ${v.endereco}`.toLowerCase().includes(q)));
+  if (!itens.length) return `<div class="empty"><div class="ic">📐</div><b>${S.visitas.length ? "Nada encontrado" : "Nenhuma visita"}</b>${S.visitas.length ? "Tente outra busca ou filtro." : 'Clique em "Nova visita" para registrar a primeira.'}</div>`;
+  return `<div class="olist">${itens.map((v) => { const mini = miniaturaVisita(v); return `<a class="oitem" href="#/visita/${v.id}">
+    <div class="num vis">${mini ? `<img src="${esc(mini)}" alt="">` : "📐"}</div>
+    <div style="flex:1;min-width:0"><div class="t">${esc(v.cliente_nome || "Sem nome")}</div>
+    <div class="s">${esc(v.titulo || "Visita")} · ${(v.esbocos || []).length} esboço(s) · ${(v.fotos || []).length} foto(s)</div></div>
+    <div class="v" style="font-weight:700">${dataCurta(v.data_visita)}<div style="margin-top:4px"><span class="badge v-${v.status}">${STATUS_VISITA[v.status] || v.status}</span></div></div></a>`; }).join("")}</div>`;
+}
+function telaVisitas() {
+  S.view = telaVisitas;
+  S.ctx = S;
+  shell("vis", `
+  <div class="head"><div><h1>Visitas</h1><p>Medidas, fotos e esboços feitos na casa do cliente</p></div>
+    <button class="btn" data-act="novaVisForm">＋ Nova visita</button></div>
+  ${S.novaVis ? `<form class="card accent" id="fnovavis"><h2 class="sec">Nova visita</h2>
+    <div class="grid g4">
+      <label class="f span2"><span>Cliente *</span><input class="in" name="cliente" required placeholder="Nome do cliente"></label>
+      <label class="f"><span>WhatsApp</span><input class="in" name="tel" inputmode="tel" placeholder="(84) 9...."></label>
+      <label class="f"><span>Data</span><input class="in" type="date" name="data" value="${new Date().toISOString().slice(0, 10)}"></label>
+      <label class="f full"><span>O que o cliente quer</span><input class="in" name="titulo" placeholder="Ex: Armário de cozinha, parte de baixo"></label>
+    </div>
+    <div class="row end mt"><button type="button" class="btn ghost" data-act="cancelNovaVis">Cancelar</button><button class="btn" type="submit">Criar visita</button></div></form>` : ""}
+  <div class="row" style="margin-bottom:14px">
+    <input class="in search" data-b="buscaVis" placeholder="🔍  Buscar por cliente, endereço..." value="${esc(S.buscaVis)}">
+    <div class="chips">${[["todas", "Todas"], ...Object.entries(STATUS_VISITA)].map(([k, l]) => `<button class="chip ${S.filtroVis === k ? "on" : ""}" data-act="filtroVis" data-v="${k}">${l}</button>`).join("")}</div>
+  </div>
+  <div id="listavis">${listaVisitasHtml()}</div>`);
+  S.onChange = (p) => { if (p === "buscaVis") document.getElementById("listavis").innerHTML = listaVisitasHtml(); };
+  const f = document.getElementById("fnovavis");
+  if (f) {
+    f.querySelector("input").focus();
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const d = new FormData(f); const b = f.querySelector("[type=submit]"); b.disabled = true;
+      try {
+        const v = await db.criarVisita({ cliente_nome: d.get("cliente").trim(), cliente_telefone: d.get("tel").trim(), data_visita: d.get("data") || null, titulo: d.get("titulo").trim() });
+        S.visita = v; location.hash = `#/visita/${v.id}`;
+      } catch (err) { toast(err.message, true); b.disabled = false; }
+    };
+  }
+}
+
+function telaVisita() {
+  S.view = telaVisita;
+  const v = S.visita;
+  v.medidas = Array.isArray(v.medidas) ? v.medidas : [];
+  v.fotos = Array.isArray(v.fotos) ? v.fotos : [];
+  v.esbocos = Array.isArray(v.esbocos) ? v.esbocos : [];
+  S.ctx = v;
+  const mapa = v.endereco ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(v.endereco)}` : "";
+  const tel = (v.cliente_telefone || "").replace(/\D/g, "");
+  shell("vis", `
+  <a class="back" href="#/visitas">← Visitas</a>
+  <div class="head"><div><h1>${esc(v.cliente_nome || "Visita")}</h1><p>${esc(v.titulo || "Visita")} · <span id="salvo" class="status-salvo">✓ Salvo</span></p></div>
+    <div style="min-width:160px">${sel("Status", "status", STATUS_VISITA)}</div></div>
+
+  <div class="card"><h2 class="sec">Esboços</h2>
+    <div class="esbocos">${v.esbocos.map((e) => `<a class="esb" href="#/visita/${v.id}/esboco/${e.id}">
+      <img src="${paraImagem(e.formas || [], 360)}" alt=""><span>${esc(e.nome || "Esboço")}</span><button class="x" data-act="rmEsboco" data-id="${e.id}" title="Excluir esboço">×</button></a>`).join("")}
+      <a class="esb novo" href="#/visita/${v.id}/esboco/novo"><b>＋</b><span>Novo esboço</span></a></div>
+  </div>
+
+  <div class="card"><h2 class="sec">Fotos do local</h2>
+    <div class="row" style="margin-bottom:12px">
+      <label class="btn sm">📷 Tirar foto<input type="file" accept="image/*" capture="environment" hidden data-file="addFotoVis"></label>
+      <label class="btn sec sm">🖼️ Galeria<input type="file" accept="image/*" multiple hidden data-file="addFotoVis"></label>
+    </div>
+    <div class="fotos" id="fotosvis">${fotosVisHtml()}</div>
+  </div>
+
+  <div class="card"><h2 class="sec">Medidas</h2>
+    <div id="medidas">${v.medidas.map((m, i) => `<div class="listrow" style="grid-template-columns:2fr 1fr auto">
+      ${inp("Onde", `medidas.${i}.descricao`, { type: "text", ph: "Ex: Parede da pia" })}${inp("Medida", `medidas.${i}.valor`, { type: "text", ph: "Ex: 2,40 m" })}
+      <button class="btn ghost" data-act="rmMedida" data-i="${i}">🗑️</button></div>`).join("")}</div>
+    <button class="btn sec sm" data-act="addMedida">＋ Adicionar medida</button>
+  </div>
+
+  <div class="card"><h2 class="sec">Cliente e observações</h2><div class="grid g3">
+    ${inp("Cliente", "cliente_nome", { type: "text" })}
+    ${inp("WhatsApp", "cliente_telefone", { type: "tel" })}
+    ${inp("Data da visita", "data_visita", { type: "date" })}
+    ${inp("Endereço", "endereco", { type: "text", cls: "span2" })}
+    ${inp("O que o cliente quer", "titulo", { type: "text" })}
+    ${area("Observações", "observacoes", { cls: "full", rows: 4, ph: "Ex: Cliente quer puxador cava, cor Concrete. Tomada no meio da parede. Cano de água a 50 cm do chão." })}
+  </div>
+  <div class="row mt">${mapa ? `<a class="btn sec sm" href="${mapa}" target="_blank" rel="noopener">📍 Abrir no mapa</a>` : ""}
+    ${tel ? `<a class="btn sec sm" href="https://wa.me/${tel.length <= 11 ? "55" + tel : tel}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ""}</div></div>
+
+  <div class="row"><span class="sp"></span><button class="btn danger sm" data-act="excluirVisita">Excluir visita</button></div>`);
+  S.onChange = (p) => {
+    if (p === "cliente_nome") document.querySelector(".head h1").textContent = v.cliente_nome || "Visita";
+    agendarSalvarVisita();
+  };
+}
+function fotosVisHtml() {
+  const f = S.visita.fotos || [];
+  if (!f.length) return `<p class="muted" style="margin:0">Nenhuma foto ainda.</p>`;
+  return f.map((u, i) => `<div class="foto grande"><a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt=""></a><button data-act="rmFotoVis" data-i="${i}">×</button></div>`).join("");
+}
+
+function abrirEsboco(eid) {
+  const v = S.visita;
+  v.esbocos = Array.isArray(v.esbocos) ? v.esbocos : [];
+  if (eid === "novo") {
+    const e = { id: uid(), nome: `Esboço ${v.esbocos.length + 1}`, formas: [] };
+    v.esbocos.push(e);
+    salvarVisitaAgora();
+    history.replaceState(null, "", `#/visita/${v.id}/esboco/${e.id}`);
+    eid = e.id;
+  }
+  const e = v.esbocos.find((x) => x.id === eid);
+  if (!e) { location.hash = `#/visita/${v.id}`; return; }
+  S.esboco = e;
+  telaEsboco();
+}
+function telaEsboco() {
+  S.view = null;
+  S.ctx = S.esboco;
+  const e = S.esboco;
+  document.body.classList.add("modo-esboco");
+  const ferr = [["lapis", "✏️", "Lápis"], ["medida", "📏", "Medida"], ["texto", "T", "Texto"], ["borracha", "🧽", "Borracha"]];
+  const cores = ["#222222", "#c0521a", "#1f5fbf", "#2f7d4f"];
+  root.innerHTML = `<div class="esboco">
+    <div class="ebar">
+      <a class="btn ghost sm" href="#/visita/${S.visita.id}" data-act="concluirEsboco">← Voltar</a>
+      <input class="in nome" data-b="nome" value="${esc(e.nome || "")}">
+      <div class="grupo">${ferr.map(([k, i, l]) => `<button class="tool ${k === "lapis" ? "on" : ""}" data-act="ferramenta" data-v="${k}" title="${l}"><span>${i}</span><small>${l}</small></button>`).join("")}</div>
+      <div class="grupo">${cores.map((c, i) => `<button class="cor ${i === 0 ? "on" : ""}" data-act="corEsboco" data-v="${c}" style="background:${c}" title="Cor"></button>`).join("")}
+        <button class="tool" data-act="espessura" title="Espessura"><span id="esp">━</span><small>Traço</small></button></div>
+      <div class="grupo">
+        <button class="tool on" data-act="toggleEndireitar" id="btnEnd" title="Endireitar formas sozinho"><span>📐</span><small>Endireitar</small></button>
+        <button class="tool" data-act="endireitarTudo" title="Endireitar o que já foi desenhado"><span>✨</span><small>Tudo</small></button>
+        <button class="tool" data-act="desfazer" title="Desfazer"><span>↶</span><small>Desfazer</small></button>
+        <button class="tool" data-act="refazer" title="Refazer"><span>↷</span><small>Refazer</small></button>
+        <button class="tool" data-act="limparEsboco" title="Limpar tudo"><span>🗑️</span><small>Limpar</small></button>
+        <button class="tool" data-act="baixarEsboco" title="Salvar imagem"><span>⬇</span><small>Imagem</small></button>
+      </div>
+      <span class="status-salvo" id="salvo">✓ Salvo</span>
+    </div>
+    <div class="ecanvas"><canvas id="quadro"></canvas></div>
+  </div>`;
+  S.onChange = () => agendarSalvarVisita();
+  S.quadro = new Quadro(document.getElementById("quadro"), e.formas || [], {
+    aoMudar: (formas) => { e.formas = formas; agendarSalvarVisita(); },
+    pedirTexto,
+  });
+}
+
 // ---------------- ações ----------------
 const ACOES = {
   async sair() { await db.sair(); S.user = null; S.precos = null; location.hash = "#/"; route(); },
@@ -901,6 +1112,61 @@ const ACOES = {
     } catch (e) { toast(e.message, true); }
     b.disabled = false;
   },
+
+  // visitas
+  novaVisForm() { S.novaVis = true; telaVisitas(); },
+  cancelNovaVis() { S.novaVis = false; telaVisitas(); },
+  filtroVis(b) { S.filtroVis = b.dataset.v; telaVisitas(); },
+  addMedida() { S.visita.medidas.push({ descricao: "", valor: "" }); agendarSalvarVisita(); rerender(); },
+  rmMedida(b) { S.visita.medidas.splice(+b.dataset.i, 1); agendarSalvarVisita(); rerender(); },
+  async addFotoVis(el) {
+    const files = [...el.files]; if (!files.length) return;
+    toast(files.length > 1 ? `Enviando ${files.length} fotos...` : "Enviando foto...");
+    try {
+      for (const f of files) S.visita.fotos.push(await db.enviarFoto(await lerImagem(f, 1600), "visitas"));
+      await salvarVisitaAgora();
+      document.getElementById("fotosvis").innerHTML = fotosVisHtml(); toast("Foto adicionada");
+    } catch (e) { toast(e.message, true); }
+  },
+  rmEsboco(b) {
+    const e = S.visita.esbocos.find((x) => x.id === b.dataset.id);
+    if (!e || !confirm(`Excluir o ${e.nome || "esboço"}?`)) return;
+    S.visita.esbocos = S.visita.esbocos.filter((x) => x !== e); salvarVisitaAgora(); telaVisita();
+  },
+  rmFotoVis(b) {
+    if (!confirm("Remover esta foto da visita?")) return;
+    S.visita.fotos.splice(+b.dataset.i, 1); agendarSalvarVisita();
+    document.getElementById("fotosvis").innerHTML = fotosVisHtml();
+  },
+  async excluirVisita() {
+    if (!confirm(`Excluir a visita de ${S.visita.cliente_nome || "sem nome"}? Isso não pode ser desfeito.`)) return;
+    await db.excluirVisita(S.visita.id); S.visita = null; location.hash = "#/visitas"; toast("Visita excluída");
+  },
+  ferramenta(b) {
+    S.quadro.ferramenta = b.dataset.v;
+    document.querySelectorAll('.ebar [data-act="ferramenta"]').forEach((x) => x.classList.toggle("on", x === b));
+  },
+  corEsboco(b) {
+    S.quadro.cor = b.dataset.v;
+    document.querySelectorAll(".ebar .cor").forEach((x) => x.classList.toggle("on", x === b));
+    if (S.quadro.ferramenta === "borracha") ACOES.ferramenta(document.querySelector('[data-act="ferramenta"][data-v="lapis"]'));
+  },
+  espessura() {
+    const q = S.quadro; q.espessura = q.espessura === 4 ? 8 : q.espessura === 8 ? 2 : 4;
+    document.getElementById("esp").textContent = q.espessura === 8 ? "▬" : q.espessura === 2 ? "─" : "━";
+  },
+  toggleEndireitar(b) { S.quadro.endireitar = !S.quadro.endireitar; b.classList.toggle("on", S.quadro.endireitar); toast(S.quadro.endireitar ? "Endireitar formas: ligado" : "Endireitar formas: desligado (desenho livre)"); },
+  endireitarTudo() { const n = S.quadro.endireitarTudo(); toast(n ? `${n} forma(s) endireitada(s)` : "Nada para endireitar"); },
+  desfazer() { S.quadro.desfazer(); },
+  refazer() { S.quadro.refazer(); },
+  limparEsboco() { if (confirm("Apagar todo o desenho deste esboço?")) S.quadro.limpar(); },
+  baixarEsboco() {
+    const a = document.createElement("a");
+    a.href = paraImagem(S.esboco.formas || [], 1600);
+    a.download = `${(S.visita.cliente_nome || "visita").replace(/[^\w\-]+/g, "_")}_${(S.esboco.nome || "esboco").replace(/[^\w\-]+/g, "_")}.jpg`;
+    document.body.appendChild(a); a.click(); a.remove();
+  },
+  async concluirEsboco() { await salvarVisitaAgora(); location.hash = `#/visita/${S.visita.id}`; },
   async addLogo(el) {
     const f = el.files[0]; if (!f) return;
     try { S.ed.empresa.logoUrl = await db.enviarFoto(await lerImagem(f, 700, "image/png"), "logo"); rerender(); toast("Logo enviado — clique em Salvar"); }
