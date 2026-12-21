@@ -1334,7 +1334,7 @@ function telaImportar() {
     <button class="btn ghost sm" data-act="selPaginas" data-v="1">Marcar todas</button><button class="btn ghost sm" data-act="selPaginas" data-v="0">Desmarcar todas</button>` : ""}</div>
   ${im.lendo ? `<p class="mt"><span class="spin"></span> ${esc(im.lendo)}</p>` : ""}
   </div>
-  ${im.paginas.length ? `<div class="card"><h2 class="sec">Páginas</h2><p class="muted" style="margin-top:0">Desmarque capas, fachadas e páginas sem móveis — a análise fica mais rápida e gasta menos.</p>
+  ${im.paginas.length ? `<div class="card passo"><h2 class="sec">Passo 2 · Quais páginas a IA vai analisar?</h2><p style="margin-top:0"><b>Desmarque</b> as páginas de apresentação: capa, dados do arquiteto e do cliente, fachadas e fotos sem móveis. <b>Deixe</b> as plantas baixas (têm medidas que ajudam) e todo o detalhamento de marcenaria.</p>
     <div class="pgrid">${im.paginas.map((p, i) => `<label class="pg ${p.sel ? "on" : ""}"><input type="checkbox" data-act="selPagina" data-i="${i}" ${p.sel ? "checked" : ""}><img src="${p.mini}" alt=""><span>Pág. ${p.n}</span></label>`).join("")}</div></div>` : ""}
   <div class="savebar">${im.analisando ? `<span><span class="spin"></span> ${esc(im.analisando)}</span>` : `<span class="muted">${navigator.onLine === false ? "Sem internet: a análise precisa de conexão." : "A IA lê 2 páginas por vez. Projetos grandes levam alguns minutos."}</span>`}
     <button class="btn lg" data-act="analisarProjeto" ${ocupado || !nsel ? "disabled" : ""}>✨ Analisar com IA</button></div>`);
@@ -1413,10 +1413,7 @@ function telaProjeto() {
     </div>`).join("")}</div>`).join("") : `<div class="empty"><div class="ic">🪵</div><b>Nenhum móvel na lista</b>Adicione os móveis que a IA não viu.</div>`}
   ${tirados.length ? `<details class="card"><summary><b>Tirados do orçamento (${tirados.length})</b></summary>
     ${tirados.map((x) => `<div class="pitem off"><div class="pinfo"><b>${esc(x.nome)}</b> <span class="muted">${esc(x.ambiente || "")}</span><div class="ficha">${linhaFicha(x, pr)}</div></div>
-      <div class="pacoes"><button class="btn sec sm" data-act="voltarItem" data-id="${x.id}">Voltar para o orçamento</button></div></div>`).join("")}</details>` : ""}
-  ${(proj.fora || []).length ? `<details class="card"><summary><b>No projeto, mas não é marcenaria (${proj.fora.length})</b></summary><ul class="fora">
-    ${proj.fora.map((f, i) => `<li>${esc(f.descricao)}${f.motivo ? ` <span class="muted">— ${esc(f.motivo)}</span>` : ""}${f.pagina ? ` <button class="chip pgchip" data-act="verPagina" data-n="${f.pagina}">pág. ${f.pagina}</button>` : ""}
-      <button class="btn ghost sm" data-act="foraParaItem" data-i="${i}">É marcenaria</button></li>`).join("")}</ul></details>` : ""}`;
+      <div class="pacoes"><button class="btn sec sm" data-act="voltarItem" data-id="${x.id}">Voltar para o orçamento</button></div></div>`).join("")}</details>` : ""}`;
 
   const lev = r.quantidades || {};
   const abaOrc = `
@@ -1425,9 +1422,10 @@ function telaProjeto() {
     <div class="chips mt">${[2, 2.5, 3, 3.5].map((m) => `<button class="chip ${+(o.condicoes?.multiplicador) === m ? "on" : ""}" data-act="multProjeto" data-v="${m}">×${String(m).replace(".", ",")}</button>`).join("")}<span class="muted" style="align-self:center">multiplicador</span></div>
   </div>
   ${r.avisos?.length ? `<div class="aviso"><b>Preços faltando na tabela:</b><ul>${r.avisos.slice(0, 8).map((a) => `<li>${esc(a)}</li>`).join("")}</ul></div>` : ""}
+  <div class="row" style="margin:4px 0 12px"><span class="muted">Toque no valor de um móvel para mudar só ele. Apague o valor para voltar ao cálculo.</span><span class="sp"></span><a class="btn sec sm" href="#/projeto/${proj.id}/item/novo">＋ Adicionar móvel</a></div>
   ${(r.grupos || []).map((g) => `<div class="card"><div class="row"><h3 class="amb" style="margin:0">${esc(g.nome || "Sem ambiente")}</h3><span class="sp"></span><b>${moeda(g.valor)}</b></div>
     <table class="t mt"><tr><th>Móvel</th><th>Medidas</th><th class="r">Valor</th></tr>
-    ${g.itens.map((i) => { const p = r.pecas[i]; return `<tr><td>${esc(nomeItem(p))}${p.doProjeto ? "" : ' <span class="muted">(do orçamento)</span>'}<div class="muted" style="font-size:12px">${esc(descricaoTecnica(p, precosDoOrc(o)))}</div></td><td>${num(p.largura)} × ${num(p.altura)}${p.estrutura === "caixaria" ? ` × ${num(p.profundidade)}` : ""}</td><td class="r">${moeda(r.precoPorPeca[i])}</td></tr>`; }).join("")}</table></div>`).join("")}
+    ${g.itens.map((i) => { const p = r.pecas[i]; return `<tr><td>${esc(nomeItem(p))}${p.doProjeto ? "" : ' <span class="muted">(do orçamento)</span>'}<div class="muted" style="font-size:12px">${esc(descricaoTecnica(p, precosDoOrc(o)))}</div></td><td>${num(p.largura)} × ${num(p.altura)}${p.estrutura === "caixaria" ? ` × ${num(p.profundidade)}` : ""}</td><td class="r">${p.doProjeto ? `<div class="valedit${+p.precoManual > 0 ? " manual" : ""}"><span>R$</span><input inputmode="decimal" data-valor-item="${p.id}" value="${moeda(r.precoPorPeca[i]).replace(/^R\$\s*/, "")}"></div>${+p.precoManual > 0 ? `<button class="lnk" data-act="valorAuto" data-id="${p.id}">↺ voltar ao cálculo</button>` : ""}` : moeda(r.precoPorPeca[i])}</td></tr>`; }).join("")}</table></div>`).join("")}
   <div class="card"><h2 class="sec">Material e ferragens de todo o projeto</h2>
     <table class="t">
     ${(r.chapas || []).map((c) => `<tr><td>${esc(c.nome)}</td><td class="r">${c.qtd} chapa(s)</td><td class="r">${moeda(c.custo)}</td></tr>`).join("")}
@@ -1444,7 +1442,8 @@ function telaProjeto() {
     <tr class="tot"><td>Preço final</td><td></td><td class="r">${moeda(r.precoFinal)}</td></tr></table>
     <p class="muted">Mão de obra, frete, extras, desconto, PDF e WhatsApp ficam no orçamento completo.</p></div>`;
 
-  const abaPag = `<div class="card"><h2 class="sec">Páginas do projeto</h2><div class="pgrid">${(proj.paginas || []).map((p) => `<button class="pg on" data-act="verPagina" data-n="${p.n}"><img src="${esc(p.mini || p.img)}" alt=""><span>Pág. ${p.n}</span></button>`).join("")}</div></div>`;
+  const abaPag = `<div class="card"><h2 class="sec">Páginas do projeto</h2><p class="muted" style="margin-top:0">Desmarque as páginas que a IA não deve ler (capa, apresentação, dados do arquiteto e do cliente). Deixe as plantas baixas: elas têm medidas que ajudam o detalhamento. Vale na próxima vez que usar “Analisar de novo”.</p>
+    <div class="pgrid">${(proj.paginas || []).map((p) => `<div class="pg ${p.lida !== false ? "on" : ""}"><input type="checkbox" data-act="paginaLida" data-n="${p.n}" ${p.lida !== false ? "checked" : ""} title="Analisar esta página"><img src="${esc(p.mini || p.img)}" alt="" data-act="verPagina" data-n="${p.n}"><span class="row" style="gap:4px">Pág. ${p.n}${p.lida === false ? ' <small class="muted">não analisar</small>' : ""}<span class="sp"></span><button class="lnk" data-act="excluirPagina" data-n="${p.n}" title="Retirar página do projeto">🗑️</button></span></div>`).join("")}</div></div>`;
 
   shell("proj", `
   <a class="back" href="#/projetos">← Projetos</a>
@@ -1545,6 +1544,8 @@ const ACOES_PROJ = {
     const im = S.imp;
     if (!im.titulo.trim()) return toast("Coloque o nome do projeto.", true);
     if (navigator.onLine === false) return toast("Sem internet: a análise por IA precisa de conexão.", true);
+    const nsel = im.paginas.filter((p) => p.sel).length;
+    if (!confirm(`A IA vai analisar ${nsel} de ${im.paginas.length} página(s).\n\nJá tirou as páginas de apresentação (capa, dados do arquiteto e do cliente)? As plantas baixas podem ficar.\n\nOK = analisar agora · Cancelar = voltar e escolher as páginas`)) return;
     im.analisando = "Preparando..."; telaImportar();
     const status = (t) => { im.analisando = t; const s = document.querySelector(".savebar > span"); if (s) s.innerHTML = `<span class="spin"></span> ${esc(t)}`; };
     try {
@@ -1614,6 +1615,14 @@ const ACOES_PROJ = {
       await atualizarOrcDoProjeto(proj);
       toast(`Nova leitura: ${res.itens.length} móvel(is)`); telaProjeto();
     } catch (e) { toast(e.message, true); telaProjeto(); }
+  },
+  async valorAuto(b) { const it = S.proj.itens.find((x) => x.id === b.dataset.id); if (!it) return; it.precoManual = 0; await atualizarOrcDoProjeto(S.proj); rerender(); },
+  async paginaLida(b) { const pg = S.proj.paginas.find((p) => p.n === +b.dataset.n); if (!pg) return; pg.lida = b.checked; await db.salvarProjeto(S.proj); rerender(); },
+  async excluirPagina(b) {
+    const n = +b.dataset.n;
+    if (!confirm(`Retirar a página ${n} do projeto? Ela não será mais mostrada nem analisada.`)) return;
+    S.proj.paginas = S.proj.paginas.filter((p) => p.n !== n);
+    await db.salvarProjeto(S.proj); rerender();
   },
   async excluirProjeto() {
     if (!confirm(`Excluir o projeto "${S.proj.titulo}"? O orçamento que ele gerou continua em Orçamentos.`)) return;
@@ -1871,4 +1880,14 @@ root.addEventListener("change", (e) => {
 });
 
 Object.assign(ACOES, ACOES_PROJ);
+root.addEventListener("change", async (e) => {
+  const id = e.target.dataset?.valorItem; if (!id || !S.proj) return;
+  const it = S.proj.itens.find((x) => x.id === id); if (!it) return;
+  const t = String(e.target.value).replace(/[^\d,.]/g, "");
+  const v = t.includes(",") ? parseFloat(t.replace(/\./g, "").replace(",", ".")) : parseFloat(t);
+  it.precoManual = v > 0 ? Math.round(v * 100) / 100 : 0;
+  await atualizarOrcDoProjeto(S.proj); rerender();
+  toast(it.precoManual ? `Valor de "${it.nome || "móvel"}" ajustado` : "Voltou ao valor calculado");
+});
+root.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.dataset?.valorItem) e.target.blur(); });
 route();
