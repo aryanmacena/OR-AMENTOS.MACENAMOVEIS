@@ -66,6 +66,8 @@ async function carregar() {
   mem = {
     orcamentos: (await idbGet("orcamentos")) || {},
     visitas: (await idbGet("visitas")) || {},
+    projetos: (await idbGet("projetos")) || {},
+    ia_licoes: (await idbGet("ia_licoes")) || {},
     config: (await idbGet("config")) ?? null,
     fila: (await idbGet("fila")) || [],
   };
@@ -112,6 +114,8 @@ async function subirFotosDe(obj, c) {
 const CAMPOS = {
   orcamentos: "id,numero,titulo,cliente_nome,cliente_telefone,cliente_endereco,status,pecas,custos,condicoes,margem_percent,desconto,valor_final,criado_em,atualizado_em",
   visitas: "id,cliente_nome,cliente_telefone,endereco,data_visita,status,titulo,observacoes,medidas,fotos,esbocos,criado_em,atualizado_em",
+  projetos: "id,titulo,cliente_nome,cliente_telefone,arquiteto,observacao,status,paginas,itens,original,fora,resumo,duvidas,ia,orcamento_id,correcoes,criado_em,atualizado_em",
+  ia_licoes: "id,texto,origem,projeto_id,ativo,criado_em,atualizado_em",
 };
 
 export async function sincronizar() {
@@ -248,7 +252,7 @@ async function excluir(tabela, id) {
 }
 
 // ---------- demonstração (sem Supabase) ----------
-const LS = { orcamentos: "macena_orc_demo", visitas: "macena_visitas_demo", config: "macena_cfg_demo" };
+const LS = { orcamentos: "macena_orc_demo", visitas: "macena_visitas_demo", projetos: "macena_proj_demo", ia_licoes: "macena_licoes_demo", config: "macena_cfg_demo" };
 const demo = {
   listar: (t) => lsGet(LS[t], []).sort((a, b) => b.atualizado_em.localeCompare(a.atualizado_em)),
   obter: (t, id) => lsGet(LS[t], []).find((o) => o.id === id) || null,
@@ -324,18 +328,41 @@ export async function enviarFoto(dataUrl, pasta = "pecas") {
   catch (e) { marcarFalha(e); return dataUrl; }
 }
 
-// ---------- IA ----------
-export async function analisarMovel(payload) {
-  if (DEMO) throw new Error("A leitura por IA só funciona depois de ligar o Supabase (veja o passo a passo).");
-  if (!online()) throw new Error("Sem internet: a análise por IA precisa de conexão. O resto do app funciona offline.");
+// ---------- projetos (a análise precisa de internet; o resto fica guardado no aparelho) ----------
+const PROJ = D("projetos");
+export const listarProjetos = () => PROJ.listar();
+export const obterProjeto = (id) => PROJ.obter(id);
+export const criarProjeto = (campos) => PROJ.criar({ titulo: "", cliente_nome: "", cliente_telefone: "", arquiteto: "", observacao: "", status: "importado", paginas: [], itens: [], original: [], fora: [], resumo: "", duvidas: [], ia: "", orcamento_id: null, correcoes: [], ...campos });
+export const salvarProjeto = (p) => PROJ.salvar(p);
+export const excluirProjeto = (id) => PROJ.excluir(id);
+
+// ---------- memória da IA (lições aprendidas com as correções) ----------
+const LIC = D("ia_licoes");
+export const listarLicoes = () => LIC.listar();
+export const criarLicao = (campos) => LIC.criar({ texto: "", origem: "manual", projeto_id: null, ativo: true, ...campos });
+export const salvarLicao = (l) => LIC.salvar(l);
+export const excluirLicao = (id) => LIC.excluir(id);
+
+// ---------- IA (várias IAs: se uma acabar o crédito, a função passa para a próxima) ----------
+async function chamarIA(nome, payload) {
+  if (DEMO) throw new Error("A IA só funciona depois de ligar o Supabase (veja o passo a passo).");
+  if (!online()) throw new Error("Sem internet: a IA precisa de conexão. O resto do app funciona offline.");
   const c = await cliente();
-  const { data, error } = await c.functions.invoke("analisar-movel", { body: payload });
+  const { data, error } = await c.functions.invoke(nome, { body: payload });
   if (error) {
-    let msg = error.message;
+    let msg = error.message, status = error.context?.status;
     try { const j = await error.context?.json?.(); if (j?.erro) msg = j.erro; } catch {}
-    marcarFalha(error);
-    throw new Error(msg);
+    const e = new Error(msg); e.status = status; throw e;
   }
   if (data?.erro) throw new Error(data.erro);
   return data;
+}
+export async function ia(payload) { return await chamarIA("ia-macena", payload); }
+export async function analisarMovel(payload) {
+  try { return await chamarIA("ia-macena", { modo: "movel", ...payload }); }
+  catch (e) {
+    // função nova ainda não publicada: usa a antiga
+    if (e.status === 404 || /not found|404|Failed to send/i.test(e.message)) return await chamarIA("analisar-movel", payload);
+    throw e;
+  }
 }

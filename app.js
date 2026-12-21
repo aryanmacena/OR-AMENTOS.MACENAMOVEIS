@@ -113,12 +113,12 @@ function rerender() { const y = scrollY; S.view?.(); scrollTo(0, y); }
 
 // ---------------- estrutura da página ----------------
 function shell(aba, html) {
-  const nav = [["orc", "#/", "📋", "Orçamentos"], ["vis", "#/visitas", "📐", "Visitas"], ["mat", "#/materiais", "🧰", "Tabela de Materiais"], ["cfg", "#/config", "⚙️", "Configurações"]];
+  const nav = [["orc", "#/", "📋", "Orçamentos"], ["proj", "#/projetos", "🏗️", "Projetos"], ["vis", "#/visitas", "📐", "Visitas"], ["mat", "#/materiais", "🧰", "Tabela de Materiais"], ["cfg", "#/config", "⚙️", "Configurações"]];
   root.innerHTML = `
-  <div class="topbar"><div class="brand"><div class="logo">M</div><div><b>MACENA</b><small>MÓVEIS PLANEJADOS</small></div></div><span class="sp"></span><button class="sync" data-act="sincronizar"></button></div>
+  <div class="topbar"><div class="brand"><div class="logo"><img src="logo-m.png" alt="M"></div><div><b>MACENA</b><small>MÓVEIS PLANEJADOS</small></div></div><span class="sp"></span><button class="sync" data-act="sincronizar"></button></div>
   <div class="app">
     <aside class="side">
-      <div class="brand"><div class="logo">M</div><div><b>MACENA</b><small>MÓVEIS PLANEJADOS</small></div></div>
+      <div class="brand"><div class="logo"><img src="logo-m.png" alt="M"></div><div><b>MACENA</b><small>MÓVEIS PLANEJADOS</small></div></div>
       <nav class="nav">${nav.map(([k, h, i, l]) => `<a href="${h}" class="${aba === k ? "on" : ""}">${i} ${l}</a>`).join("")}</nav>
       <button class="sync" data-act="sincronizar"></button>
       <div class="foot">${db.DEMO ? "Modo demonstração" : esc(S.user?.email || "")}${db.DEMO ? "" : `<br><button data-act="sair">Sair</button>`}</div>
@@ -158,6 +158,7 @@ async function route() {
     const p = (location.hash.slice(1) || "/").split("/").filter(Boolean);
     if (!p.length) return await abrirLista();
     if (p[0] === "orcamento" && p[1]) {
+      S.projEdit = false;
       if (!S.orc || S.orc.id !== p[1] || !p[2]) {
         const o = await db.obterOrcamento(p[1]);
         if (!o) { toast("Orçamento não encontrado.", true); location.hash = "#/"; return; }
@@ -167,6 +168,9 @@ async function route() {
       if (p[2] === "ia") return abrirIA();
       return abrirOrcamento();
     }
+    if (p[0] === "projetos") return p[1] === "novo" ? abrirImportar() : await abrirProjetos();
+    if (p[0] === "projeto" && p[1]) return p[2] === "item" && p[3] ? await abrirItemProjeto(p[1], p[3]) : await abrirProjeto(p[1]);
+    if (p[0] === "memoria") return await telaMemoria();
     if (p[0] === "materiais") return abrirMateriais();
     if (p[0] === "visitas") return await abrirVisitas();
     if (p[0] === "visita" && p[1]) {
@@ -191,7 +195,7 @@ addEventListener("hashchange", route);
 function telaLogin() {
   S.view = telaLogin;
   root.innerHTML = `<div class="login"><form class="card" id="flogin">
-    <div class="brand" style="padding:0 0 18px"><div class="logo">M</div><div><b>MACENA</b><small>MÓVEIS PLANEJADOS</small></div></div>
+    <div class="brand" style="padding:0 0 18px"><div class="logo"><img src="logo-m.png" alt="M"></div><div><b>MACENA</b><small>MÓVEIS PLANEJADOS</small></div></div>
     <h2 class="sec">Orçamentos</h2>
     <div class="grid">
       <label class="f"><span>E-mail</span><input class="in" type="email" name="email" autocomplete="username" required></label>
@@ -309,7 +313,7 @@ function telaOrcamento() {
   const congelado = !!o.condicoes.precos;
   shell("orc", `
   <a class="back" href="#/">← Orçamentos</a>
-  <div class="head"><div><h1>${esc(o.titulo)}</h1><p>Orçamento Nº ${o.numero || "—"} · ${esc(o.cliente_nome || "sem cliente")} · <span id="salvo" class="status-salvo">✓ Salvo</span></p></div>
+  <div class="head"><div><h1>${esc(o.titulo)}</h1><p>Orçamento Nº ${o.numero || "—"} · ${esc(o.cliente_nome || "sem cliente")}${o.condicoes.projetoId ? ` · <a href="#/projeto/${o.condicoes.projetoId}">🏗️ ver projeto</a>` : ""} · <span id="salvo" class="status-salvo">✓ Salvo</span></p></div>
     <div style="min-width:170px">${sel("Status", "status", STATUS, { rr: true })}</div></div>
   <div class="cols">
     <div class="esq">
@@ -476,6 +480,7 @@ function abrirPeca(pid) {
   telaPeca();
 }
 
+const voltarPeca = () => (S.projEdit ? `#/projeto/${S.proj.id}` : `#/orcamento/${S.orc.id}`);
 function telaPeca() {
   S.view = telaPeca;
   S.ctx = S.peca;
@@ -489,8 +494,9 @@ function telaPeca() {
   const pux = pr.puxadores.find((x) => x.id === p.puxadorId);
   const dp = dimensoesPortas(p);
   shell("orc", `
-  <a class="back" href="#/orcamento/${S.orc.id}">← ${esc(S.orc.titulo)}</a>
-  <div class="head"><div><h1>${S.pecaIdx < 0 ? "Nova peça" : "Editar peça"}</h1><p>As quantidades são calculadas sozinhas a partir das medidas.</p></div></div>
+  <a class="back" href="${voltarPeca()}">← ${esc(S.projEdit ? S.proj.titulo : S.orc.titulo)}</a>
+  <div class="head"><div><h1>${S.projEdit ? (S.pecaIdx < 0 ? "Móvel que a IA não viu" : "Conferir móvel do projeto") : S.pecaIdx < 0 ? "Nova peça" : "Editar peça"}</h1><p>As quantidades são calculadas sozinhas a partir das medidas.</p></div></div>
+  ${S.projEdit ? cartaoProjetoNaPeca() : ""}
 
   <div class="card"><h2 class="sec">Identificação</h2><div class="grid g3">
     ${inp("Ambiente", "ambiente", { type: "text", ph: "Ex: Cozinha, Sala, Itens 01" })}
@@ -578,7 +584,7 @@ function telaPeca() {
 
   ${fixo ? `<div id="prev" hidden></div>` : `<div class="card"><h2 class="sec">Prévia desta peça</h2><div id="prev">${previaHtml()}</div></div>`}
 
-  <div class="savebar"><a class="btn ghost" href="#/orcamento/${S.orc.id}">Cancelar</a><button class="btn lg" data-act="salvarPeca">💾 Salvar peça</button></div>`);
+  <div class="savebar"><a class="btn ghost" href="${voltarPeca()}">Cancelar</a><button class="btn lg" data-act="salvarPeca">💾 ${S.projEdit ? "Salvar e atualizar orçamento" : "Salvar peça"}</button></div>`);
   S.onChange = () => { const el = document.getElementById("prev"); if (el && !el.hidden) el.innerHTML = previaHtml(); };
 }
 
@@ -1014,6 +1020,623 @@ function telaEsboco() {
   S.quadro.redesenhar();
 }
 
+// ---------------- projetos (IA lê o projeto do arquiteto) ----------------
+const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/legacy/build/";
+let pdfjsLib = null;
+async function carregarPdfJs() {
+  if (pdfjsLib) return pdfjsLib;
+  pdfjsLib = await import(PDFJS + "pdf.min.mjs");
+  pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.mjs";
+  return pdfjsLib;
+}
+const LADO_IA = 2200, LADO_MINI = 360;
+function canvasParaImagens(c) {
+  const mini = document.createElement("canvas");
+  const k = Math.min(1, LADO_MINI / Math.max(c.width, c.height));
+  mini.width = Math.round(c.width * k); mini.height = Math.round(c.height * k);
+  mini.getContext("2d").drawImage(c, 0, 0, mini.width, mini.height);
+  return { img: c.toDataURL("image/jpeg", 0.82), mini: mini.toDataURL("image/jpeg", 0.75) };
+}
+async function lerArquivosProjeto(files, aoAvancar) {
+  const paginas = [];
+  for (const f of files) {
+    if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) {
+      const lib = await carregarPdfJs();
+      const tarefa = lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) });
+      const pdf = await tarefa.promise;
+      for (let i = 1; i <= pdf.numPages; i++) {
+        aoAvancar?.(`Lendo ${f.name}: página ${i} de ${pdf.numPages}`);
+        const pg = await pdf.getPage(i);
+        const v1 = pg.getViewport({ scale: 1 });
+        const vp = pg.getViewport({ scale: LADO_IA / Math.max(v1.width, v1.height) });
+        const c = document.createElement("canvas");
+        c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+        await pg.render({ canvasContext: ctx, viewport: vp }).promise;
+        paginas.push({ ...canvasParaImagens(c), origem: `${f.name} p.${i}` });
+        pg.cleanup();
+      }
+      try { await (tarefa.destroy ? tarefa.destroy() : pdf.destroy?.()); } catch {}
+    } else if (f.type.startsWith("image/")) {
+      aoAvancar?.(`Lendo ${f.name}`);
+      const img = await lerImagem(f, LADO_IA);
+      const el = await new Promise((ok, err) => { const i = new Image(); i.onload = () => ok(i); i.onerror = err; i.src = img; });
+      const c = document.createElement("canvas"); c.width = el.width; c.height = el.height;
+      c.getContext("2d").drawImage(el, 0, 0);
+      paginas.push({ img, mini: canvasParaImagens(c).mini, origem: f.name });
+    }
+  }
+  return paginas.map((p, i) => ({ ...p, n: i + 1, sel: true }));
+}
+async function paraDataUrl(src) {
+  if (String(src).startsWith("data:")) return src;
+  const blob = await (await fetch(src)).blob();
+  return await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(blob); });
+}
+
+const CONF = { alta: "Alta", media: "Média", baixa: "Baixa" };
+const FONTE = { detalhamento: "detalhamento", planta: "planta baixa", vista: "vista", corte: "corte", perspectiva: "perspectiva/render", memorial: "memorial" };
+
+function listasParaIA(pr) {
+  return {
+    chapas: pr.chapas.map(({ id, nome, tipo }) => ({ id, nome, tipo })),
+    puxadores: pr.puxadores.map(({ id, nome, modo }) => ({ id, nome: `${nome} (${modo === "metro" ? "por metro" : "por unidade"})` })),
+    corredicas: [...new Set(pr.corredicas.map((c) => c.tipo))].map((t) => ({ id: t, nome: TIPOS_CORREDICA[t] || t })),
+    pistoes: pr.pistoes.map((x) => ({ id: x.id, nome: nomePistao(x) })),
+    kits: pr.kits.map(({ id, nome }) => ({ id, nome })),
+    ledFitas: pr.ledFitas.map((x) => ({ id: x.id, nome: nomeLed(x) })),
+  };
+}
+async function licoesAtivas() {
+  try { return (await db.listarLicoes()).filter((l) => l.ativo !== false && String(l.texto || "").trim()).slice(0, 60).map((l) => l.texto.trim()); }
+  catch { return []; }
+}
+
+// Lê o projeto em partes (2 páginas por vez, 2 ao mesmo tempo) e junta o que se repete
+async function analisarProjeto(info, paginas, aoAvancar) {
+  const pr = S.precos, listas = listasParaIA(pr), licoes = await licoesAtivas();
+  const sel = paginas.filter((p) => p.sel !== false);
+  if (!sel.length) throw new Error("Marque pelo menos uma página.");
+  const grupos = [];
+  for (let i = 0; i < sel.length; i += 2) grupos.push(sel.slice(i, i + 2));
+  const itens = [], fora = [], notas = [], falhas = [];
+  let ia = "", feitos = 0, prox = 0;
+  aoAvancar(`Analisando páginas... 0 de ${grupos.length} partes`);
+  const trabalhar = async () => {
+    while (prox < grupos.length) {
+      const g = grupos[prox++];
+      const nums = g.map((p) => p.n);
+      let ok = false;
+      for (let t = 0; t < 2 && !ok; t++) {
+        try {
+          const imagens = [];
+          for (const p of g) imagens.push(await paraDataUrl(p.img));
+          const r = await db.ia({
+            modo: "extrair", imagens, numerosPaginas: nums, paginaInicial: nums[0], paginaFinal: nums.at(-1), totalPaginas: paginas.length,
+            titulo: info.titulo, arquiteto: info.arquiteto, observacao: info.observacao, licoes, ...listas,
+          });
+          ia = r.ia || ia;
+          (r.itens || []).forEach((x) => itens.push({ ...x, _tmp: uid(), paginas: (x.paginas || []).filter((n) => nums.includes(n)).length ? x.paginas : nums }));
+          (r.foraMarcenaria || []).forEach((x) => fora.push({ ...x, pagina: x.pagina || nums[0] }));
+          if (r.observacoes) notas.push(`Pág. ${nums.join(", ")}: ${r.observacoes}`);
+          ok = true;
+        } catch (e) { if (t === 1) falhas.push(`pág. ${nums.join(", ")} (${e.message})`); }
+      }
+      feitos++;
+      aoAvancar(`Analisando páginas... ${feitos} de ${grupos.length} partes · ${itens.length} móveis achados`);
+    }
+  };
+  await Promise.all([trabalhar(), trabalhar()]);
+  if (!itens.length && falhas.length === grupos.length) throw new Error("A IA não conseguiu ler o projeto: " + falhas[0]);
+
+  let resumo = notas.join("\n"), duvidas = [];
+  if (grupos.length > 1 && itens.length > 1) {
+    aoAvancar("Juntando o que aparece em mais de uma página...");
+    try {
+      const curto = itens.map((x) => ({ id: x._tmp, ambiente: x.ambiente, nome: x.nome, tipo: x.tipo, largura: x.largura, altura: x.altura, profundidade: x.profundidade, quantidade: x.quantidade,
+        portasGiro: x.portasGiro, portasBasculante: x.portasBasculante, portasCorrer: x.portasCorrer, gavetas: x.gavetas, paginas: x.paginas, fonte: x.fonte, confianca: x.confianca }));
+      const r = await db.ia({ modo: "consolidar", itens: curto, titulo: info.titulo, arquiteto: info.arquiteto, licoes });
+      const porId = Object.fromEntries(itens.map((x) => [x._tmp, x]));
+      const ordemConf = { alta: 3, media: 2, baixa: 1 };
+      const sair = new Set();
+      for (const g of r.grupos || []) {
+        const k = porId[g.manter]; if (!k) continue;
+        for (const id of g.juntar || []) {
+          const o = porId[id]; if (!o || id === g.manter) continue;
+          k.paginas = [...new Set([...(k.paginas || []), ...(o.paginas || [])])].sort((a, b) => a - b);
+          if ((ordemConf[o.confianca] || 0) > (ordemConf[k.confianca] || 0)) k.confianca = o.confianca;
+          sair.add(id);
+        }
+      }
+      for (const x of r.remover || []) { const o = porId[x.id]; if (o) { fora.push({ descricao: `${o.nome} (${o.ambiente})`, motivo: x.motivo || "IA tirou da lista", pagina: (o.paginas || [])[0] }); sair.add(x.id); } }
+      for (let i = itens.length - 1; i >= 0; i--) if (sair.has(itens[i]._tmp)) itens.splice(i, 1);
+      if (r.resumo) resumo = r.resumo;
+      duvidas = r.duvidas || [];
+    } catch (e) { console.warn("consolidar", e); }
+  }
+  if (!duvidas.length) duvidas = itens.filter((x) => x.confianca === "baixa" && x.observacao).map((x) => `${x.nome}: ${x.observacao}`);
+  if (falhas.length) duvidas.unshift("Não consegui ler: " + falhas.join("; ") + ". Use “Analisar de novo” ou adicione os móveis à mão.");
+  const pecas = itens.map((x) => {
+    const p = sanitizarPecaIA(x, pr, []);
+    delete p._tmp;
+    return { ...p, paginas: x.paginas || [], fonte: x.fonte || "", confianca: x.confianca || "media", observacao: x.observacao || "", materialProjeto: x.materialProjeto || "", origem: "ia", doProjeto: true };
+  });
+  return { itens: pecas, fora, resumo, duvidas, ia };
+}
+
+// ---------- correções → memória da IA ----------
+const CAMPOS_DIF = [
+  ["ambiente", "ambiente"], ["nome", "nome"], ["tipo", "tipo", (v) => TIPOS_MOVEL[v] || v], ["estrutura", "tipo de estrutura", (v) => ESTRUTURAS[v] || v],
+  ["quantidade", "quantidade"], ["largura", "largura (cm)"], ["altura", "altura (cm)"], ["profundidade", "profundidade (cm)"],
+  ["chapaId", "chapa", (v, pr) => pr.chapas.find((c) => c.id === v)?.nome || v], ["temFundo", "fundo", (v) => (v ? "sim" : "não")],
+  ["prateleiras", "prateleiras"], ["divisorias", "divisórias"], ["portasGiro", "portas de giro"], ["portasBasculante", "portas basculantes"],
+  ["portasCorrer", "portas de correr"], ["portasVidro", "portas de vidro"], ["portasEspelho", "portas com espelho"],
+  ["dobradicaAltura", "dobradiça", (v) => ALTURAS_DOBRADICA[v] || v], ["dobradicaModelo", "modelo da dobradiça", (v) => MODELOS_DOBRADICA[v] || v],
+  ["gavetas.normal", "gavetas"], ["gavetas.gavetao", "gavetões"], ["gavetas.sapateira", "gavetas sapateira"], ["gavetas.com_divisorias", "gavetas com divisórias"],
+  ["corredicaTipo", "corrediça", (v) => TIPOS_CORREDICA[v] || v], ["puxadorId", "puxador", (v, pr) => (v ? pr.puxadores.find((x) => x.id === v)?.nome || v : "sem puxador")],
+  ["puxadorOrientacao", "orientação do puxador"], ["acabamento", "acabamento", (v) => ACABAMENTOS[v] || v],
+  ["ledFitaId", "LED", (v, pr) => (v ? nomeLed(pr.ledFitas.find((x) => x.id === v) || { nome: v }) : "sem LED")], ["ledMetros", "metros de LED"],
+  ["metalonDescricao", "metalon"],
+];
+function difItem(a, b, pr = S.precos) {
+  const m = [];
+  for (const [k, rot, f] of CAMPOS_DIF) {
+    const va = get(a, k) ?? "", vb = get(b, k) ?? "";
+    if (String(va) === String(vb)) continue;
+    m.push({ campo: rot, antes: f ? f(va, pr) : va, depois: f ? f(vb, pr) : vb });
+  }
+  return m;
+}
+const resumoItem = (x) => ({ ambiente: x.ambiente, nome: x.nome || TIPOS_MOVEL[x.tipo], tipo: TIPOS_MOVEL[x.tipo] || x.tipo, medidas: `${num(x.largura)} × ${num(x.altura)} × ${num(x.profundidade)} cm`, fonte: x.fonte, confianca: x.confianca, paginas: x.paginas });
+function registrarCorrecao(proj, tipo, item, extra = {}) {
+  proj.correcoes = proj.correcoes || [];
+  const i = proj.correcoes.findIndex((c) => !c.aprendido && c.itemId === item.id && (c.tipo === tipo || (tipo === "alterado" && c.tipo === "adicionado")));
+  if (tipo === "alterado") {
+    const orig = (proj.original || []).find((o) => o.id === item.id);
+    if (!orig) { // item que você adicionou: atualiza o registro de "faltou"
+      if (i >= 0) proj.correcoes[i] = { ...proj.correcoes[i], item: resumoItem(item), motivo: item.motivoIA || proj.correcoes[i].motivo, em: new Date().toISOString() };
+      return;
+    }
+    const mud = difItem(orig, item);
+    if (!mud.length) { if (i >= 0) proj.correcoes.splice(i, 1); return; }
+    const c = { tipo, itemId: item.id, item: resumoItem(orig), mudancas: mud, motivo: item.motivoIA || "", em: new Date().toISOString(), aprendido: false };
+    if (i >= 0) proj.correcoes[i] = c; else proj.correcoes.push(c);
+    return;
+  }
+  const c = { tipo, itemId: item.id, item: resumoItem(item), motivo: extra.motivo || item.motivoIA || "", em: new Date().toISOString(), aprendido: false };
+  if (i >= 0) proj.correcoes[i] = c; else proj.correcoes.push(c);
+}
+function textoCorrecao(c) {
+  const it = c.item || {};
+  const nome = `${it.nome || "móvel"}${it.ambiente ? ` (${it.ambiente})` : ""}`;
+  const mot = c.motivo ? ` Motivo: ${c.motivo}.` : "";
+  if (c.tipo === "removido") return `Não orçar "${nome}" que a IA leu como marcenaria (${it.tipo}, ${it.medidas}).${mot}`;
+  if (c.tipo === "adicionado") return `A IA deixou passar "${nome}" (${it.tipo}, ${it.medidas}) — procurar sempre esse tipo de móvel.${mot}`;
+  if (c.tipo === "alterado") return `Em "${nome}" a leitura foi corrigida: ${(c.mudancas || []).map((m) => `${m.campo} ${m.antes} → ${m.depois}`).join("; ")}.${mot}`;
+  return "";
+}
+const pendentesAprender = (proj) => (proj?.correcoes || []).filter((c) => !c.aprendido);
+let ensinarT = null;
+function agendarEnsinar() {
+  clearTimeout(ensinarT);
+  ensinarT = setTimeout(() => ensinarIA(true), 25000);
+}
+async function ensinarIA(silencioso = false) {
+  clearTimeout(ensinarT);
+  const proj = S.proj;
+  const pend = pendentesAprender(proj);
+  if (!proj || !pend.length) return 0;
+  let textos = [];
+  if (!db.DEMO && db.online()) {
+    try {
+      const r = await db.ia({ modo: "aprender", correcoes: pend.map(({ tipo, item, mudancas, motivo }) => ({ tipo, item, mudancas, motivo })), licoes: await licoesAtivas(), titulo: proj.titulo, arquiteto: proj.arquiteto });
+      textos = (r.licoes || []).map((t) => String(t).trim()).filter(Boolean);
+    } catch (e) { console.warn("aprender", e); }
+  }
+  if (!textos.length) textos = pend.map(textoCorrecao).filter(Boolean);
+  for (const t of textos) await db.criarLicao({ texto: t, origem: "correcao", projeto_id: proj.id });
+  pend.forEach((c) => { c.aprendido = true; });
+  await db.salvarProjeto(proj);
+  const n = textos.length;
+  if (S.proj === proj && S.view === telaProjeto) rerender();
+  toast(n ? `🧠 A IA guardou ${n} lição(ões) na memória` : "Nada novo para aprender");
+  return n;
+}
+
+// ---------- ligação projeto ↔ orçamento ----------
+function itemParaPeca(x) { const p = clone(x); p.doProjeto = true; return p; }
+async function orcDoProjeto(proj) {
+  if (!proj.orcamento_id) return null;
+  if (S.projOrc?.id === proj.orcamento_id) return S.projOrc;
+  S.projOrc = await db.obterOrcamento(proj.orcamento_id);
+  return S.projOrc;
+}
+function novoOrcCampos(proj) {
+  const pdf = S.precos.pdf;
+  return {
+    titulo: proj.titulo, cliente_nome: proj.cliente_nome || "", cliente_telefone: proj.cliente_telefone || "",
+    margem_percent: (S.precos.multiplicador - 1) * 100,
+    custos: { frete: 0, extras: [], maoDeObraDias: 0, maoDeObraValor: 0 },
+    condicoes: { multiplicador: S.precos.multiplicador, modoPdf: pdf.modoPdf || "ambiente", entradaModo: "percentual", entradaPercent: pdf.entradaPercent, entradaValor: 0, prazoDias: pdf.prazoDias, prazoTexto: "", validadeDias: pdf.validadeDias, parcelas: pdf.parcelas, observacoes: [...pdf.observacoes], mostrarDetalhes: false, mostrarFotos: false, valorAmbiente: {}, projetoId: proj.id },
+  };
+}
+// Toda mudança no que a IA viu vai direto para o orçamento
+async function atualizarOrcDoProjeto(proj) {
+  let o = await orcDoProjeto(proj);
+  if (!o) {
+    o = await db.criarOrcamento(novoOrcCampos(proj));
+    proj.orcamento_id = o.id; S.projOrc = o;
+  }
+  o.pecas = [...proj.itens.filter((x) => !x.excluido).map(itemParaPeca), ...(o.pecas || []).filter((p) => !p.doProjeto)];
+  o.condicoes = o.condicoes || {}; o.condicoes.projetoId = proj.id;
+  const r = calcularDoOrcamento(o, precosDoOrc(o));
+  o.valor_final = Math.round(r.precoFinal * 100) / 100;
+  await db.salvarOrcamento(o);
+  await db.salvarProjeto(proj);
+  return o;
+}
+// O que foi mudado direto no orçamento volta para o projeto
+function puxarDoOrc(proj, o) {
+  if (!o) return false;
+  let mudou = false;
+  const porId = Object.fromEntries((o.pecas || []).filter((p) => p.doProjeto).map((p) => [p.id, p]));
+  for (const it of proj.itens) {
+    if (it.excluido) continue;
+    const p = porId[it.id];
+    if (!p) { it.excluido = true; registrarCorrecao(proj, "removido", it, { motivo: "tirado no orçamento" }); mudou = true; continue; }
+    const meta = { paginas: it.paginas, fonte: it.fonte, confianca: it.confianca, observacao: it.observacao, materialProjeto: it.materialProjeto, origem: it.origem, motivoIA: it.motivoIA };
+    if (difItem(it, p).length) { Object.assign(it, clone(p), meta); registrarCorrecao(proj, "alterado", it); mudou = true; }
+  }
+  return mudou;
+}
+
+// ---------- telas ----------
+async function abrirProjetos() {
+  S.projs = await db.listarProjetos();
+  telaProjetos();
+}
+function telaProjetos() {
+  S.view = telaProjetos; S.ctx = S;
+  const lista = S.projs || [];
+  shell("proj", `
+  <div class="head"><div><h1>Projetos</h1><p>Importe o projeto do arquiteto: a IA acha a marcenaria e monta o pré-orçamento</p></div>
+    <div class="row"><a class="btn sec" href="#/memoria">🧠 Memória da IA</a><a class="btn" href="#/projetos/novo">＋ Importar projeto</a></div></div>
+  ${navigator.onLine === false ? `<div class="aviso">Sem internet: dá para ver os projetos já analisados, mas importar e analisar precisa de conexão. Os orçamentos continuam funcionando offline.</div>` : ""}
+  ${lista.length ? `<div class="olist">${lista.map((p) => { const ativos = (p.itens || []).filter((x) => !x.excluido); const mini = (p.paginas || [])[0]?.mini; return `<a class="oitem" href="#/projeto/${p.id}">
+    <div class="num vis">${mini ? `<img src="${esc(mini)}" alt="">` : "🏗️"}</div>
+    <div style="flex:1;min-width:0"><div class="t">${esc(p.titulo || "Projeto")}</div>
+    <div class="s">${esc(p.cliente_nome || "Sem cliente")}${p.arquiteto ? ` · arq. ${esc(p.arquiteto)}` : ""} · ${(p.paginas || []).length} pág. · ${ativos.length} móvel(is) · ${dataBR(p.atualizado_em)}</div></div>
+    <div class="v">${pendentesAprender(p).length ? `<span class="badge enviado">${pendentesAprender(p).length} correção(ões)</span>` : `<span class="badge aprovado">${p.status === "conferido" ? "Conferido" : "Analisado"}</span>`}</div></a>`; }).join("")}</div>`
+    : `<div class="empty"><div class="ic">🏗️</div><b>Nenhum projeto</b>Clique em “Importar projeto” e mande o PDF ou as imagens do projeto do arquiteto.</div>`}`);
+  S.onChange = null;
+}
+
+function abrirImportar() {
+  if (!S.imp) S.imp = { titulo: "", cliente_nome: "", cliente_telefone: "", arquiteto: "", observacao: "", paginas: [], lendo: "", analisando: "" };
+  telaImportar();
+}
+function telaImportar() {
+  S.view = telaImportar; S.ctx = S.imp;
+  const im = S.imp, ocupado = !!(im.lendo || im.analisando);
+  const nsel = im.paginas.filter((p) => p.sel).length;
+  shell("proj", `
+  <a class="back" href="#/projetos">← Projetos</a>
+  <div class="head"><div><h1>Importar projeto</h1><p>PDF ou imagens. Com ou sem detalhamento de marcenaria.</p></div></div>
+  <div class="card accent"><div class="grid g4">
+    ${inp("Nome do projeto *", "titulo", { type: "text", cls: "span2", ph: "Ex: Apartamento 1202 — Ponta Negra" })}
+    ${inp("Cliente", "cliente_nome", { type: "text" })}${inp("WhatsApp do cliente", "cliente_telefone", { type: "tel" })}
+    ${inp("Arquiteto(a)", "arquiteto", { type: "text", cls: "span2" })}
+    ${inp("Recado para a IA (opcional)", "observacao", { type: "text", cls: "span2", ph: "Ex: só orçar cozinha e suítes; MDF branco TX" })}
+  </div>
+  <div class="row mt"><label class="btn sec ${ocupado ? "dis" : ""}">📄 Escolher PDF ou imagens<input type="file" accept="application/pdf,image/*" multiple hidden data-file="lerProjeto" ${ocupado ? "disabled" : ""}></label>
+    ${im.paginas.length ? `<span class="muted">${im.paginas.length} página(s) · ${nsel} marcada(s) para a IA ler</span><span class="sp"></span>
+    <button class="btn ghost sm" data-act="selPaginas" data-v="1">Marcar todas</button><button class="btn ghost sm" data-act="selPaginas" data-v="0">Desmarcar todas</button>` : ""}</div>
+  ${im.lendo ? `<p class="mt"><span class="spin"></span> ${esc(im.lendo)}</p>` : ""}
+  </div>
+  ${im.paginas.length ? `<div class="card"><h2 class="sec">Páginas</h2><p class="muted" style="margin-top:0">Desmarque capas, fachadas e páginas sem móveis — a análise fica mais rápida e gasta menos.</p>
+    <div class="pgrid">${im.paginas.map((p, i) => `<label class="pg ${p.sel ? "on" : ""}"><input type="checkbox" data-act="selPagina" data-i="${i}" ${p.sel ? "checked" : ""}><img src="${p.mini}" alt=""><span>Pág. ${p.n}</span></label>`).join("")}</div></div>` : ""}
+  <div class="savebar">${im.analisando ? `<span><span class="spin"></span> ${esc(im.analisando)}</span>` : `<span class="muted">${navigator.onLine === false ? "Sem internet: a análise precisa de conexão." : "A IA lê 2 páginas por vez. Projetos grandes levam alguns minutos."}</span>`}
+    <button class="btn lg" data-act="analisarProjeto" ${ocupado || !nsel ? "disabled" : ""}>✨ Analisar com IA</button></div>`);
+  S.onChange = null;
+}
+
+async function abrirProjeto(id, aba) {
+  if (!S.proj || S.proj.id !== id) {
+    const p = await db.obterProjeto(id);
+    if (!p) { toast("Projeto não encontrado.", true); location.hash = "#/projetos"; return; }
+    S.proj = p; S.projAba = "visto";
+  }
+  S.projOrc = null;
+  if (aba) S.projAba = aba;
+  const o = await orcDoProjeto(S.proj);
+  if (puxarDoOrc(S.proj, o)) { await db.salvarProjeto(S.proj); agendarEnsinar(); }
+  telaProjeto();
+}
+function calcDoProjeto() {
+  const o = S.projOrc || { pecas: S.proj.itens.filter((x) => !x.excluido), custos: {}, condicoes: { multiplicador: S.precos.multiplicador } };
+  return { o, r: calcularDoOrcamento(o, precosDoOrc(o)) };
+}
+function linhaFicha(x, pr) {
+  const t = [];
+  const L = num(x.largura), A = num(x.altura), P = num(x.profundidade);
+  t.push(`<b>${L} × ${A}${x.estrutura === "caixaria" ? ` × ${P}` : ""} cm</b>${x.quantidade > 1 ? ` · ${x.quantidade} un.` : ""}`);
+  const ch = pr.chapas.find((c) => c.id === x.chapaId); if (ch && x.estrutura !== "so_metalon") t.push(esc(ch.nome));
+  if (x.materialProjeto) t.push(`no projeto: ${esc(x.materialProjeto)}`);
+  if (x.estrutura === "caixaria") {
+    const portas = [];
+    if (+x.portasGiro) portas.push(`${x.portasGiro} de giro`);
+    if (+x.portasBasculante) portas.push(`${x.portasBasculante} basculante`);
+    if (+x.portasCorrer) portas.push(`${x.portasCorrer} de correr`);
+    if (portas.length) t.push(`Portas: ${portas.join(", ")}${+x.portasVidro ? ` (${x.portasVidro} vidro)` : ""}${+x.portasEspelho ? ` (${x.portasEspelho} espelho)` : ""}`);
+    const g = totalGavetas(x); if (g) t.push(`${g} gaveta(s)`);
+    t.push(`${+x.prateleiras || 0} prateleira(s)`); if (+x.divisorias) t.push(`${x.divisorias} divisória(s)`);
+    if (+x.portasGiro || +x.portasBasculante) t.push(`Dobradiça ${(ALTURAS_DOBRADICA[x.dobradicaAltura] || "").toLowerCase()} ${(MODELOS_DOBRADICA[x.dobradicaModelo] || "").toLowerCase()}`);
+    if (g) t.push(`Corrediça ${(TIPOS_CORREDICA[x.corredicaTipo] || "").toLowerCase()}`);
+    const pux = pr.puxadores.find((p) => p.id === x.puxadorId);
+    if (totalPortas(x) + g) t.push(pux ? `${/^puxador/i.test(pux.nome) ? "" : "Puxador "}${esc(/^puxador/i.test(pux.nome) ? pux.nome : pux.nome.toLowerCase())}${pux.modo === "metro" ? ` ${x.puxadorOrientacao}` : ""}` : "Sem puxador");
+  }
+  if (x.ledFitaId && +x.ledMetros) t.push(`LED ${num(x.ledMetros)} m`);
+  if (x.temMetalon || x.metalonDescricao) t.push(`Metalon${x.metalonDescricao ? ": " + esc(x.metalonDescricao) : ""}`);
+  if (x.acabamento && x.acabamento !== "nenhum") t.push(ACABAMENTOS[x.acabamento]);
+  return t.join(" · ");
+}
+function porAmbiente(lista) {
+  const g = new Map();
+  lista.forEach((x) => { const k = String(x.ambiente || "Sem ambiente").trim(); if (!g.has(k)) g.set(k, []); g.get(k).push(x); });
+  return [...g.entries()];
+}
+function telaProjeto() {
+  S.view = telaProjeto; S.ctx = S.proj;
+  const proj = S.proj, pr = S.precos, aba = S.projAba || "visto";
+  const ativos = proj.itens.filter((x) => !x.excluido), tirados = proj.itens.filter((x) => x.excluido);
+  const { o, r } = calcDoProjeto();
+  const precoDe = Object.fromEntries((r.pecas || []).map((p, i) => [p.id, r.precoPorPeca[i]]));
+  const pend = pendentesAprender(proj);
+  const chips = (x) => (x.paginas || []).map((n) => `<button class="chip pgchip" data-act="verPagina" data-n="${n}">pág. ${n}</button>`).join("");
+
+  const abaVisto = `
+  ${proj.resumo ? `<div class="card"><h2 class="sec">O que a IA viu no projeto</h2><p style="margin:0;white-space:pre-line">${esc(proj.resumo)}</p>${proj.ia ? `<p class="muted" style="margin:8px 0 0">Lido por ${esc(proj.ia)}</p>` : ""}</div>` : ""}
+  ${(proj.duvidas || []).length ? `<div class="aviso"><b>Confira:</b><ul>${proj.duvidas.map((d) => `<li>${esc(d)}</li>`).join("")}</ul></div>` : ""}
+  ${pend.length ? `<div class="card aprender"><div class="row"><span>🧠 <b>${pend.length} correção(ões)</b> ainda não ensinada(s) à IA. Ela guarda sozinha em alguns segundos, ou:</span><span class="sp"></span><button class="btn sm" data-act="ensinarIA">Ensinar agora</button></div></div>` : ""}
+  <div class="row" style="margin:4px 0 12px"><h2 class="sec" style="margin:0">Móveis de marcenaria (${ativos.length})</h2><span class="sp"></span>
+    <a class="btn sec sm" href="#/projeto/${proj.id}/item/novo">＋ Móvel que a IA não viu</a></div>
+  ${ativos.length ? porAmbiente(ativos).map(([amb, lista]) => `<div class="card ambcard"><h3 class="amb">${esc(amb)}</h3>
+    ${lista.map((x) => `<div class="pitem">
+      <div class="pinfo"><div class="row" style="gap:8px;flex-wrap:wrap"><b>${esc(x.nome || TIPOS_MOVEL[x.tipo] || "Móvel")}</b>
+        <span class="conf ${x.confianca || "media"}">${x.origem === "manual" ? "Você adicionou" : "Confiança " + (CONF[x.confianca] || "média").toLowerCase()}</span>
+        ${x.fonte ? `<span class="muted" style="font-size:12px">de ${FONTE[x.fonte] || x.fonte}</span>` : ""}${chips(x)}</div>
+        <div class="ficha">${linhaFicha(x, pr)}</div>
+        ${x.observacao ? `<div class="obsia">IA: ${esc(x.observacao)}</div>` : ""}</div>
+      <div class="pacoes"><div class="preco">${moeda(precoDe[x.id] || 0)}</div>
+        <a class="btn sec sm" href="#/projeto/${proj.id}/item/${x.id}">Editar</a><button class="btn ghost sm" data-act="tirarItem" data-id="${x.id}" title="Não é marcenaria / não orçar">Tirar</button></div>
+    </div>`).join("")}</div>`).join("") : `<div class="empty"><div class="ic">🪵</div><b>Nenhum móvel na lista</b>Adicione os móveis que a IA não viu.</div>`}
+  ${tirados.length ? `<details class="card"><summary><b>Tirados do orçamento (${tirados.length})</b></summary>
+    ${tirados.map((x) => `<div class="pitem off"><div class="pinfo"><b>${esc(x.nome)}</b> <span class="muted">${esc(x.ambiente || "")}</span><div class="ficha">${linhaFicha(x, pr)}</div></div>
+      <div class="pacoes"><button class="btn sec sm" data-act="voltarItem" data-id="${x.id}">Voltar para o orçamento</button></div></div>`).join("")}</details>` : ""}
+  ${(proj.fora || []).length ? `<details class="card"><summary><b>No projeto, mas não é marcenaria (${proj.fora.length})</b></summary><ul class="fora">
+    ${proj.fora.map((f, i) => `<li>${esc(f.descricao)}${f.motivo ? ` <span class="muted">— ${esc(f.motivo)}</span>` : ""}${f.pagina ? ` <button class="chip pgchip" data-act="verPagina" data-n="${f.pagina}">pág. ${f.pagina}</button>` : ""}
+      <button class="btn ghost sm" data-act="foraParaItem" data-i="${i}">É marcenaria</button></li>`).join("")}</ul></details>` : ""}`;
+
+  const lev = r.quantidades || {};
+  const abaOrc = `
+  <div class="card accent"><div class="row"><div><h2 class="sec" style="margin:0">Pré-orçamento</h2><p class="muted" style="margin:4px 0 0">Muda sozinho quando você corrige a aba “O que a IA viu”. Preços da sua Tabela de Materiais.</p></div><span class="sp"></span>
+    <div class="total">${moeda(r.precoFinal)}</div></div>
+    <div class="chips mt">${[2, 2.5, 3, 3.5].map((m) => `<button class="chip ${+(o.condicoes?.multiplicador) === m ? "on" : ""}" data-act="multProjeto" data-v="${m}">×${String(m).replace(".", ",")}</button>`).join("")}<span class="muted" style="align-self:center">multiplicador</span></div>
+  </div>
+  ${r.avisos?.length ? `<div class="aviso"><b>Preços faltando na tabela:</b><ul>${r.avisos.slice(0, 8).map((a) => `<li>${esc(a)}</li>`).join("")}</ul></div>` : ""}
+  ${(r.grupos || []).map((g) => `<div class="card"><div class="row"><h3 class="amb" style="margin:0">${esc(g.nome || "Sem ambiente")}</h3><span class="sp"></span><b>${moeda(g.valor)}</b></div>
+    <table class="t mt"><tr><th>Móvel</th><th>Medidas</th><th class="r">Valor</th></tr>
+    ${g.itens.map((i) => { const p = r.pecas[i]; return `<tr><td>${esc(nomeItem(p))}${p.doProjeto ? "" : ' <span class="muted">(do orçamento)</span>'}<div class="muted" style="font-size:12px">${esc(descricaoTecnica(p, precosDoOrc(o)))}</div></td><td>${num(p.largura)} × ${num(p.altura)}${p.estrutura === "caixaria" ? ` × ${num(p.profundidade)}` : ""}</td><td class="r">${moeda(r.precoPorPeca[i])}</td></tr>`; }).join("")}</table></div>`).join("")}
+  <div class="card"><h2 class="sec">Material e ferragens de todo o projeto</h2>
+    <table class="t">
+    ${(r.chapas || []).map((c) => `<tr><td>${esc(c.nome)}</td><td class="r">${c.qtd} chapa(s)</td><td class="r">${moeda(c.custo)}</td></tr>`).join("")}
+    ${lev.fita ? `<tr><td>Fita de borda</td><td class="r">${num(Math.round(lev.fita))} m</td><td></td></tr>` : ""}
+    ${lev.dobradicas ? `<tr><td>Dobradiças</td><td class="r">${lev.dobradicas} un.</td><td></td></tr>` : ""}
+    ${lev.corredicas ? `<tr><td>Corrediças</td><td class="r">${lev.corredicas} par(es)</td><td></td></tr>` : ""}
+    ${lev.pistoes ? `<tr><td>Pistões</td><td class="r">${lev.pistoes} un.</td><td></td></tr>` : ""}
+    ${lev.kits ? `<tr><td>Kits de porta de correr</td><td class="r">${lev.kits}</td><td></td></tr>` : ""}
+    ${lev.puxadoresUn ? `<tr><td>Puxadores (unidade)</td><td class="r">${lev.puxadoresUn} un.</td><td></td></tr>` : ""}
+    ${lev.puxadorMetros ? `<tr><td>Puxador perfil</td><td class="r">${num(Math.round(lev.puxadorMetros * 10) / 10)} m</td><td></td></tr>` : ""}
+    ${(r.led || []).map((f) => `<tr><td>${esc(f.nome)}</td><td class="r">${num(f.metros)} m · ${f.rolos} rolo(s)</td><td class="r">${moeda(f.custo)}</td></tr>`).join("")}
+    ${lev.fontes ? `<tr><td>Fontes de LED</td><td class="r">${lev.fontes} un.</td><td></td></tr>` : ""}
+    <tr class="tot"><td>Custo de material</td><td></td><td class="r">${moeda(r.custoMaterial)}</td></tr>
+    <tr class="tot"><td>Preço final</td><td></td><td class="r">${moeda(r.precoFinal)}</td></tr></table>
+    <p class="muted">Mão de obra, frete, extras, desconto, PDF e WhatsApp ficam no orçamento completo.</p></div>`;
+
+  const abaPag = `<div class="card"><h2 class="sec">Páginas do projeto</h2><div class="pgrid">${(proj.paginas || []).map((p) => `<button class="pg on" data-act="verPagina" data-n="${p.n}"><img src="${esc(p.mini || p.img)}" alt=""><span>Pág. ${p.n}</span></button>`).join("")}</div></div>`;
+
+  shell("proj", `
+  <a class="back" href="#/projetos">← Projetos</a>
+  <div class="head"><div><h1>${esc(proj.titulo || "Projeto")}</h1><p>${esc(proj.cliente_nome || "Sem cliente")}${proj.arquiteto ? ` · arq. ${esc(proj.arquiteto)}` : ""} · <span id="salvo" class="status-salvo">✓ Salvo</span></p></div>
+    <div class="row">${proj.orcamento_id ? `<button class="btn" data-act="abrirOrcProjeto">📋 Abrir no Orçamentos</button>` : ""}
+    <button class="btn sec sm" data-act="reanalisarProjeto">↻ Analisar de novo</button><button class="btn ghost sm" data-act="excluirProjeto">🗑️</button></div></div>
+  <div class="tabs">
+    <button class="${aba === "visto" ? "on" : ""}" data-act="abaProjeto" data-v="visto">1. O que a IA viu <small>${ativos.length}</small></button>
+    <button class="${aba === "orc" ? "on" : ""}" data-act="abaProjeto" data-v="orc">2. Orçamento <small>${moeda(r.precoFinal)}</small></button>
+    <button class="${aba === "pag" ? "on" : ""}" data-act="abaProjeto" data-v="pag">Páginas <small>${(proj.paginas || []).length}</small></button>
+  </div>
+  ${aba === "orc" ? abaOrc : aba === "pag" ? abaPag : abaVisto}`);
+  S.onChange = null;
+}
+
+function verPagina(n) {
+  const pg = (S.proj?.paginas || []).find((p) => p.n === +n);
+  if (!pg) return;
+  const m = document.createElement("div");
+  m.className = "modal visor";
+  let z = 1;
+  m.innerHTML = `<div class="vbar"><b>Página ${pg.n}</b><span class="sp"></span><button class="btn sec sm" data-z="-1">－</button><button class="btn sec sm" data-z="1">＋</button><button class="btn sm" data-x>Fechar</button></div>
+    <div class="vscroll"><img src="${esc(pg.img || pg.mini)}" alt=""></div>`;
+  document.body.appendChild(m);
+  const img = m.querySelector("img");
+  m.addEventListener("click", (e) => {
+    if (e.target.closest("[data-x]") || e.target === m) m.remove();
+    const b = e.target.closest("[data-z]");
+    if (b) { z = Math.min(5, Math.max(1, z + (+b.dataset.z) * 0.75)); img.style.width = z * 100 + "%"; }
+  });
+}
+
+// Editor de um móvel do projeto (usa o mesmo editor de peça do orçamento)
+async function abrirItemProjeto(id, iid) {
+  if (!S.proj || S.proj.id !== id) { await abrirProjeto(id); if (!S.proj) return; }
+  const o = await orcDoProjeto(S.proj);
+  S.orc = o || { id: null, titulo: S.proj.titulo, condicoes: {}, pecas: [] };
+  S.projEdit = true;
+  const pr = precosDoOrc();
+  if (iid === "novo") {
+    const f = S.novoDeFora; S.novoDeFora = null;
+    S.peca = { ...novaPeca(uid(), pr), origem: "manual", doProjeto: true, paginas: f?.pagina ? [f.pagina] : [], confianca: "alta", motivoIA: f ? `A IA achou que "${f.descricao}" não era marcenaria${f.motivo ? ` (${f.motivo})` : ""}, mas é.` : "" };
+    if (f) S.peca.nome = String(f.descricao || "").slice(0, 60);
+    S.pecaIdx = -1;
+  } else {
+    const i = S.proj.itens.findIndex((x) => x.id === iid);
+    if (i < 0) { location.hash = `#/projeto/${id}`; return; }
+    S.pecaIdx = i; S.peca = normalizarPeca(clone(S.proj.itens[i]), pr);
+  }
+  telaPeca();
+}
+function cartaoProjetoNaPeca() {
+  const p = S.peca;
+  return `<div class="card aprender"><h2 class="sec">Do projeto</h2>
+    ${p.origem === "manual" ? `<p style="margin-top:0">Móvel que a IA não viu. Conte para ela onde estava, para ela aprender a procurar.</p>` : `<p style="margin-top:0">Lido de ${FONTE[p.fonte] || "projeto"} · confiança ${(CONF[p.confianca] || "média").toLowerCase()}${p.materialProjeto ? ` · material no projeto: <b>${esc(p.materialProjeto)}</b>` : ""}</p>${p.observacao ? `<div class="obsia">IA: ${esc(p.observacao)}</div>` : ""}`}
+    ${(p.paginas || []).length ? `<div class="pgrid mt">${p.paginas.map((n) => { const pg = S.proj.paginas.find((x) => x.n === n); return pg ? `<button class="pg on" data-act="verPagina" data-n="${n}"><img src="${esc(pg.mini || pg.img)}" alt=""><span>Pág. ${n}</span></button>` : ""; }).join("")}</div>` : ""}
+    <div class="mt">${area("O que a IA deve aprender com este móvel (opcional)", "motivoIA", { rows: 2, ph: p.origem === "manual" ? "Ex: armário da geladeira fica em cima e ao lado da geladeira na planta da cozinha" : "Ex: aéreo da cozinha sempre tem 35 de profundidade; basculante leva pistão" })}</div></div>`;
+}
+
+async function telaMemoria() {
+  S.view = telaMemoria;
+  S.licoes = await db.listarLicoes();
+  S.ctx = S;
+  const l = S.licoes;
+  shell("proj", `
+  <a class="back" href="#/projetos">← Projetos</a>
+  <div class="head"><div><h1>🧠 Memória da IA</h1><p>O que a IA aprendeu com as suas correções. Ela usa tudo isso em cada projeto novo.</p></div></div>
+  <form class="card accent" id="fensinar"><h2 class="sec">Ensinar algo à IA</h2>
+    <div class="row"><input class="in" name="t" style="flex:1" placeholder="Ex: Na cozinha sempre procurar o armário da geladeira e o nicho do micro-ondas"><button class="btn">Guardar</button></div></form>
+  ${l.length ? `<div class="card">${l.map((x) => `<div class="licao ${x.ativo === false ? "off" : ""}">
+      <label class="chk"><input type="checkbox" data-act="ativarLicao" data-id="${x.id}" ${x.ativo !== false ? "checked" : ""}></label>
+      <div style="flex:1;min-width:0"><div>${esc(x.texto)}</div><div class="muted" style="font-size:12px">${x.origem === "manual" ? "Você ensinou" : "Aprendido com correção"} · ${dataBR(x.criado_em)}</div></div>
+      <button class="btn ghost sm" data-act="editarLicao" data-id="${x.id}">✏️</button><button class="btn ghost sm" data-act="apagarLicao" data-id="${x.id}">🗑️</button></div>`).join("")}</div>`
+    : `<div class="empty"><div class="ic">🧠</div><b>Memória vazia</b>Quando você corrigir um projeto (tirar, adicionar ou mudar um móvel), a IA guarda a lição aqui.</div>`}`);
+  document.getElementById("fensinar").onsubmit = async (e) => {
+    e.preventDefault();
+    const t = new FormData(e.target).get("t").trim(); if (!t) return;
+    await db.criarLicao({ texto: t, origem: "manual" }); toast("Guardado na memória"); telaMemoria();
+  };
+}
+
+const ACOES_PROJ = {
+  async lerProjeto(el) {
+    const files = [...el.files]; if (!files.length) return;
+    const im = S.imp;
+    if (!im.titulo) im.titulo = files[0].name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+    im.lendo = "Abrindo arquivo..."; telaImportar();
+    try {
+      const novas = await lerArquivosProjeto(files, (t) => { im.lendo = t; const el2 = document.querySelector(".spin")?.parentElement; if (el2) el2.innerHTML = `<span class="spin"></span> ${esc(t)}`; });
+      novas.forEach((p) => { p.n = im.paginas.length + 1; im.paginas.push(p); });
+      if (im.paginas.length > 40) toast("Projeto grande: desmarque as páginas sem marcenaria para ficar mais rápido.");
+    } catch (e) { console.error(e); toast("Não consegui abrir: " + (e.message || e), true); }
+    im.lendo = ""; telaImportar();
+  },
+  selPagina(b) { S.imp.paginas[+b.dataset.i].sel = b.checked; b.closest(".pg").classList.toggle("on", b.checked); const n = S.imp.paginas.filter((p) => p.sel).length; const bt = document.querySelector('[data-act="analisarProjeto"]'); if (bt) bt.disabled = !n; },
+  selPaginas(b) { S.imp.paginas.forEach((p) => { p.sel = b.dataset.v === "1"; }); telaImportar(); },
+  async analisarProjeto() {
+    const im = S.imp;
+    if (!im.titulo.trim()) return toast("Coloque o nome do projeto.", true);
+    if (navigator.onLine === false) return toast("Sem internet: a análise por IA precisa de conexão.", true);
+    im.analisando = "Preparando..."; telaImportar();
+    const status = (t) => { im.analisando = t; const s = document.querySelector(".savebar > span"); if (s) s.innerHTML = `<span class="spin"></span> ${esc(t)}`; };
+    try {
+      const res = await analisarProjeto(im, im.paginas, status);
+      status("Salvando o projeto...");
+      const proj = await db.criarProjeto({
+        titulo: im.titulo.trim(), cliente_nome: im.cliente_nome.trim(), cliente_telefone: im.cliente_telefone.trim(), arquiteto: im.arquiteto.trim(), observacao: im.observacao.trim(),
+        status: "analisado", paginas: im.paginas.map(({ n, img, mini, origem, sel }) => ({ n, img, mini, origem, lida: sel !== false })),
+        itens: res.itens, original: clone(res.itens), fora: res.fora, resumo: res.resumo, duvidas: res.duvidas, ia: res.ia, correcoes: [],
+      });
+      S.proj = proj; S.projOrc = null; S.projAba = "visto";
+      await atualizarOrcDoProjeto(proj);
+      S.imp = null;
+      toast(`${res.itens.length} móvel(is) encontrado(s)`);
+      location.hash = `#/projeto/${proj.id}`;
+    } catch (e) { console.error(e); im.analisando = ""; telaImportar(); toast(e.message || String(e), true); }
+  },
+  abaProjeto(b) { S.projAba = b.dataset.v; telaProjeto(); scrollTo(0, 0); },
+  verPagina(b) { verPagina(b.dataset.n); },
+  async tirarItem(b) {
+    const it = S.proj.itens.find((x) => x.id === b.dataset.id); if (!it) return;
+    const motivo = await pedirTexto(`Tirar "${it.nome || "móvel"}" do orçamento. Por quê? (opcional — a IA aprende com isso)`, "");
+    if (motivo === null) return;
+    it.excluido = true;
+    if (it.origem !== "manual") registrarCorrecao(S.proj, "removido", it, { motivo });
+    else S.proj.correcoes = (S.proj.correcoes || []).filter((c) => !(c.itemId === it.id && !c.aprendido));
+    await atualizarOrcDoProjeto(S.proj); agendarEnsinar(); telaProjeto();
+  },
+  async voltarItem(b) {
+    const it = S.proj.itens.find((x) => x.id === b.dataset.id); if (!it) return;
+    it.excluido = false;
+    S.proj.correcoes = (S.proj.correcoes || []).filter((c) => !(c.itemId === it.id && c.tipo === "removido" && !c.aprendido));
+    await atualizarOrcDoProjeto(S.proj); telaProjeto();
+  },
+  async foraParaItem(b) {
+    const f = S.proj.fora[+b.dataset.i];
+    S.proj.fora.splice(+b.dataset.i, 1);
+    await db.salvarProjeto(S.proj);
+    S.novoDeFora = f;
+    location.hash = `#/projeto/${S.proj.id}/item/novo`;
+  },
+  async ensinarIA(b) { if (b) b.disabled = true; await ensinarIA(); },
+  async multProjeto(b) {
+    const o = await orcDoProjeto(S.proj); if (!o) return;
+    o.condicoes.multiplicador = +b.dataset.v;
+    o.margem_percent = Math.round((o.condicoes.multiplicador - 1) * 10000) / 100;
+    await atualizarOrcDoProjeto(S.proj); telaProjeto();
+  },
+  async abrirOrcProjeto() {
+    if (pendentesAprender(S.proj).length) ensinarIA(true);
+    await atualizarOrcDoProjeto(S.proj);
+    S.orc = S.projOrc; location.hash = `#/orcamento/${S.projOrc.id}`;
+  },
+  async reanalisarProjeto() {
+    if (navigator.onLine === false) return toast("Sem internet: a análise por IA precisa de conexão.", true);
+    if (!confirm("Ler o projeto de novo com a IA (já com o que ela aprendeu)? Os móveis que você adicionou ficam; os outros são trocados pela nova leitura.")) return;
+    const proj = S.proj;
+    const bar = document.querySelector(".head p");
+    const status = (t) => { if (bar) bar.innerHTML = `<span class="spin"></span> ${esc(t)}`; };
+    try {
+      if (pendentesAprender(proj).length) { status("Guardando as correções na memória..."); await ensinarIA(true); }
+      const paginas = proj.paginas.map((p) => ({ ...p, sel: p.lida !== false }));
+      const res = await analisarProjeto(proj, paginas, status);
+      const manuais = proj.itens.filter((x) => x.origem === "manual" && !x.excluido);
+      proj.itens = [...res.itens, ...manuais]; proj.original = clone(res.itens);
+      proj.fora = res.fora; proj.resumo = res.resumo; proj.duvidas = res.duvidas; proj.ia = res.ia;
+      await atualizarOrcDoProjeto(proj);
+      toast(`Nova leitura: ${res.itens.length} móvel(is)`); telaProjeto();
+    } catch (e) { toast(e.message, true); telaProjeto(); }
+  },
+  async excluirProjeto() {
+    if (!confirm(`Excluir o projeto "${S.proj.titulo}"? O orçamento que ele gerou continua em Orçamentos.`)) return;
+    await db.excluirProjeto(S.proj.id); S.proj = null; location.hash = "#/projetos"; toast("Projeto excluído");
+  },
+  async ativarLicao(b) { const l = S.licoes.find((x) => x.id === b.dataset.id); if (!l) return; l.ativo = b.checked; await db.salvarLicao(l); b.closest(".licao").classList.toggle("off", !b.checked); },
+  async editarLicao(b) { const l = S.licoes.find((x) => x.id === b.dataset.id); if (!l) return; const t = await pedirTexto("Editar lição", l.texto); if (t === null || !t.trim()) return; l.texto = t.trim(); await db.salvarLicao(l); telaMemoria(); },
+  async apagarLicao(b) { if (!confirm("Apagar esta lição da memória da IA?")) return; await db.excluirLicao(b.dataset.id); telaMemoria(); },
+};
+
+async function salvarItemProjeto(b) {
+  const p = S.peca, proj = S.proj;
+  if (!(+p.largura > 0) || !(+p.altura > 0)) return toast("Coloque largura e altura.", true);
+  b.disabled = true;
+  const item = clone(p);
+  if (S.pecaIdx >= 0) { proj.itens[S.pecaIdx] = item; registrarCorrecao(proj, "alterado", item); }
+  else { proj.itens.push(item); registrarCorrecao(proj, "adicionado", item); }
+  await atualizarOrcDoProjeto(proj);
+  agendarEnsinar();
+  S.projEdit = false;
+  location.hash = `#/projeto/${proj.id}`;
+}
+
 // ---------------- ações ----------------
 const ACOES = {
   async sair() { if ((await db.sair()) === false) return; S.user = null; S.precos = null; location.hash = "#/"; route(); },
@@ -1055,6 +1678,7 @@ const ACOES = {
   },
 
   async salvarPeca(b) {
+    if (S.projEdit) return await salvarItemProjeto(b);
     const p = S.peca;
     if (p.estrutura === "valor_fixo") { if (!String(p.nome || "").trim()) return toast("Coloque o nome do serviço / item.", true); }
     else if (!(+p.largura > 0) || !(+p.altura > 0)) return toast("Coloque largura e altura.", true);
@@ -1246,4 +1870,5 @@ root.addEventListener("change", (e) => {
   }
 });
 
+Object.assign(ACOES, ACOES_PROJ);
 route();
