@@ -330,3 +330,15 @@ details.card summary { cursor: pointer; }
 button.lnk { border: 0; background: none; color: var(--primary-d); font-size: 12px; cursor: pointer; padding: 2px 0; display: block; margin-left: auto; }
 .card.passo { border: 2px solid var(--primary); }
 .pg img[data-act] { cursor: zoom-in; }
+/* importar nota do fornecedor */
+.notal { display: grid; grid-template-columns: auto 1.3fr 1.2fr auto; gap: 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+.notal.off { opacity: .55; }
+.notal .notaval { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.notal select.in { width: 100%; }
+.sobe { color: var(--bad); font-weight: 700; }
+.desce { color: var(--ok); font-weight: 700; }
+button.back { border: 0; background: none; padding: 0; cursor: pointer; font-family: inherit; }
+@media (max-width: 760px) {
+  .notal { grid-template-columns: auto 1fr; }
+  .notal .notadest, .notal .notaval { grid-column: 2; align-items: flex-start; }
+}
