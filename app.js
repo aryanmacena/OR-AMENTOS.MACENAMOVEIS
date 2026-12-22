@@ -692,7 +692,7 @@ function sanitizarPecaIA(raw, pr, fotos) {
 }
 
 // ---------------- tabela de materiais ----------------
-function abrirMateriais() { S.ed = clone(S.precos); telaMateriais(); }
+function abrirMateriais() { S.ed = clone(S.precos); S.ed.outrosMateriais = S.ed.outrosMateriais || []; telaMateriais(); }
 function telaMateriais() {
   S.view = telaMateriais;
   S.ctx = S.ed;
@@ -748,6 +748,8 @@ function telaMateriais() {
     ${lista("ledFitas", null, "1.6fr 1.2fr .8fr 1fr", (i) => `${inp("Fita", `ledFitas.${i}.nome`, { type: "text" })}${sel("Cor", `ledFitas.${i}.cor`, CORES_LED)}${inp("Metros/rolo", `ledFitas.${i}.metrosRolo`)}${inp("Preço do rolo (R$)", `ledFitas.${i}.precoRolo`)}`, "Adicionar fita")}
     <p class="muted" style="margin:18px 0 8px"><b>Fontes</b></p>
     ${lista("ledFontes", null, "2fr 1fr", (i) => `${inp("Fonte", `ledFontes.${i}.nome`, { type: "text" })}${inp("Preço (R$)", `ledFontes.${i}.preco`)}`, "Adicionar fonte")}
+    <h3 class="sub mt">Outros materiais <span class="muted" style="font-weight:400">(vindos das notas: cola, parafuso, rodízio...)</span></h3>
+    ${lista("outrosMateriais", null, "2fr 1fr 1fr", (i) => `${inp("Material", `outrosMateriais.${i}.nome`, { type: "text" })}${inp("Unidade", `outrosMateriais.${i}.unidade`, { type: "text" })}${inp("Preço (R$)", `outrosMateriais.${i}.preco`)}`, "Adicionar material")}
   </div>
 
   <div class="card"><h2 class="sec">Mão de obra e lucro</h2><div class="grid g3">
@@ -1510,12 +1512,12 @@ async function telaMemoria() {
   const l = S.licoes;
   shell("proj", `
   <a class="back" href="#/projetos">← Projetos</a>
-  <div class="head"><div><h1>🧠 Memória da IA</h1><p>O que a IA aprendeu com as suas correções. Ela usa tudo isso em cada projeto novo.</p></div></div>
+  <div class="head"><div><h1>🧠 Memória da IA</h1><p>O que a IA aprendeu com as suas correções nos projetos e nas notas de compra. Todas as partes do app com IA usam essa memória.</p></div></div>
   <form class="card accent" id="fensinar"><h2 class="sec">Ensinar algo à IA</h2>
     <div class="row"><input class="in" name="t" style="flex:1" placeholder="Ex: Na cozinha sempre procurar o armário da geladeira e o nicho do micro-ondas"><button class="btn">Guardar</button></div></form>
   ${l.length ? `<div class="card">${l.map((x) => `<div class="licao ${x.ativo === false ? "off" : ""}">
       <label class="chk"><input type="checkbox" data-act="ativarLicao" data-id="${x.id}" ${x.ativo !== false ? "checked" : ""}></label>
-      <div style="flex:1;min-width:0"><div>${esc(x.texto)}</div><div class="muted" style="font-size:12px">${x.origem === "manual" ? "Você ensinou" : "Aprendido com correção"} · ${dataBR(x.criado_em)}</div></div>
+      <div style="flex:1;min-width:0"><div>${esc(x.texto)}</div><div class="muted" style="font-size:12px">${x.origem === "manual" ? "Você ensinou" : x.origem === "nota" ? "Aprendido nas notas de compra" : "Aprendido nos projetos"} · ${dataBR(x.criado_em)}</div></div>
       <button class="btn ghost sm" data-act="editarLicao" data-id="${x.id}">✏️</button><button class="btn ghost sm" data-act="apagarLicao" data-id="${x.id}">🗑️</button></div>`).join("")}</div>`
     : `<div class="empty"><div class="ic">🧠</div><b>Memória vazia</b>Quando você corrigir um projeto (tirar, adicionar ou mudar um móvel), a IA guarda a lição aqui.</div>`}`);
   document.getElementById("fensinar").onsubmit = async (e) => {
@@ -1662,6 +1664,7 @@ function vagasDaTabela(e) {
   e.puxadores.forEach((p) => v.push({ chave: `puxadores.${p.id}.preco`, nome: p.nome, unidade: p.modo === "metro" ? "metro" : "unidade", atual: +p.preco || 0 }));
   e.ledFitas.forEach((f) => v.push({ chave: `ledFitas.${f.id}.precoRolo`, nome: `${nomeLed(f)} (rolo de ${f.metrosRolo} m)`, unidade: "rolo", atual: +f.precoRolo || 0 }));
   e.ledFontes.forEach((f) => v.push({ chave: `ledFontes.${f.id}.preco`, nome: f.nome, unidade: "unidade", atual: +f.preco || 0 }));
+  (e.outrosMateriais || []).forEach((m) => v.push({ chave: `outrosMateriais.${m.id}.preco`, nome: m.nome, unidade: m.unidade || "unidade", atual: +m.preco || 0 }));
   return v;
 }
 // caminho "chapas.ID.preco" → caminho com índice "chapas.3.preco"
@@ -1673,7 +1676,7 @@ function caminhoReal(e, chave) {
 const numBR = (t) => { t = String(t ?? "").replace(/[^\d,.-]/g, ""); const v = t.includes(",") ? parseFloat(t.replace(/\./g, "").replace(",", ".")) : parseFloat(t); return isFinite(v) ? v : 0; };
 const fmtBR = (v) => (Math.round((+v || 0) * 100) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const CATS_NOVO = { chapa_estrutural: "Chapa estrutural", chapa_fundo: "Chapa de fundo 6mm", corredica: "Corrediça", pistao: "Pistão", kit: "Kit porta de correr", puxador_unidade: "Puxador por unidade", puxador_metro: "Puxador por metro (perfil)", led_fita: "Fita de LED (rolo)", led_fonte: "Fonte de LED" };
+const CATS_NOVO = { outro: "Outro material", chapa_estrutural: "Chapa estrutural", chapa_fundo: "Chapa de fundo 6mm", corredica: "Corrediça", pistao: "Pistão", kit: "Kit porta de correr", puxador_unidade: "Puxador por unidade", puxador_metro: "Puxador por metro (perfil)", led_fita: "Fita de LED (rolo)", led_fonte: "Fonte de LED" };
 function abrirImportarNota() {
   S.nota = { paginas: [], lendo: "", analisando: "", res: null };
   telaImportarNota();
@@ -1686,6 +1689,7 @@ function telaImportarNota() {
     vagas.map((v) => `<option value="${v.chave}" ${v.chave === sel ? "selected" : ""}>${esc(v.nome)} · R$ ${fmtBR(v.atual)}/${v.unidade}</option>`).join("");
   const linhas = n.res?.itens || [];
   const marcados = linhas.filter((x) => x.usar && x.destino && (x.destino !== "novo" || x.novo?.categoria)).length;
+  const iguais = linhas.filter((x) => x.igual).length, novosN = linhas.filter((x) => x.usar && x.destino === "novo").length;
   shell("mat", `
   <button class="back" data-act="voltarMateriais">← Tabela de Materiais</button>
   <div class="head"><div><h1>Importar nota ou orçamento</h1><p>A IA lê os preços do fornecedor e coloca no lugar certo da sua tabela</p></div></div>
@@ -1696,17 +1700,17 @@ function telaImportarNota() {
     ${n.analisando ? `<p class="mt"><span class="spin"></span> ${esc(n.analisando)}</p>` : n.paginas.length && !n.res ? `<div class="row mt"><button class="btn lg" data-act="analisarNota">✨ Ler preços com IA</button></div>` : ""}
   </div>
   ${n.res ? `<div class="card"><div class="row"><h2 class="sec" style="margin:0">Confira antes de aplicar</h2><span class="sp"></span><span class="muted">${esc(n.res.fornecedor || "")}${n.res.data ? " · " + esc(n.res.data) : ""}</span></div>
-    <p class="muted">Marque o que quer atualizar. Dá para trocar o item da tabela e corrigir o valor antes de aplicar.</p>
+    <p class="muted">Preço igual ao da tabela fica como está (desmarcado). Preço que subiu ou baixou já vem marcado. Produto que não existe na tabela é cadastrado com o mesmo nome e o preço. ${iguais ? `<b>${iguais} com o mesmo preço</b> · ` : ""}${novosN ? `<b>${novosN} produto(s) novo(s)</b>` : ""}</p>
     ${linhas.length ? linhas.map((x, i) => { const v = vagas.find((y) => y.chave === x.destino); const dif = v ? x.valorNovo - v.atual : 0; return `<div class="notal ${x.usar && x.destino ? "" : "off"}">
       <label class="chk"><input type="checkbox" data-act="notaUsar" data-i="${i}" ${x.usar ? "checked" : ""}></label>
-      <div class="notadoc"><b>${esc(x.descricao)}</b><div class="muted" style="font-size:12px">${x.quantidade ? `${num(x.quantidade)} ${esc(x.unidadeDoc || "")} · ` : ""}R$ ${fmtBR(x.valorUnitario)} no documento${x.conta ? ` · ${esc(x.conta)}` : ""}</div>
+      <div class="notadoc"><b>${esc(x.descricao)}</b><div class="muted" style="font-size:12px">${x.quantidade ? `${num(x.quantidade)} ${esc(x.unidadeDoc || "")} · ` : ""}R$ ${fmtBR(x.valorUnitario)} cada${+x.valorTotal ? ` (total R$ ${fmtBR(x.valorTotal)})` : ""}${x.conta ? ` · ${esc(x.conta)}` : ""}</div>
         ${x.observacao ? `<div class="obsia">IA: ${esc(x.observacao)}</div>` : ""}</div>
       <div class="notadest"><select class="in" data-nota-dest="${i}">${opcoes(x.destino)}</select>
         ${x.destino === "novo" ? `<select class="in mt" data-nota-cat="${i}"><option value="">Que tipo de item?</option>${Object.entries(CATS_NOVO).map(([k, t]) => `<option value="${k}" ${x.novo?.categoria === k ? "selected" : ""}>${t}</option>`).join("")}</select>` : ""}</div>
       <div class="notaval"><span class="conf ${x.confianca}">${CONF[x.confianca] || ""}</span>
         ${v ? `<div class="muted" style="font-size:12px">hoje R$ ${fmtBR(v.atual)}</div>` : ""}
         <div class="valedit"><span>R$</span><input inputmode="decimal" data-nota-val="${i}" value="${fmtBR(x.valorNovo)}"></div>
-        ${v && v.atual ? `<div class="${dif > 0 ? "sobe" : dif < 0 ? "desce" : "muted"}" style="font-size:12px">${dif > 0 ? "▲" : dif < 0 ? "▼" : "="} ${dif ? `${fmtBR(Math.abs(dif))} (${Math.round((dif / v.atual) * 100)}%)` : "igual"}</div>` : ""}</div>
+        ${v && v.atual ? `<div class="${dif > 0 ? "sobe" : dif < 0 ? "desce" : "muted"}" style="font-size:12px">${dif > 0 ? "▲" : dif < 0 ? "▼" : "="} ${Math.abs(dif) >= 0.005 ? `${fmtBR(Math.abs(dif))} (${Math.round((dif / v.atual) * 100)}%)` : "mesmo preço, mantém"}</div>` : ""}</div>
     </div>`; }).join("") : `<p>A IA não achou itens nesse documento.</p>`}
   </div>
   <div class="savebar"><span class="muted">${marcados} item(ns) para atualizar · os orçamentos já enviados ou aprovados mantêm os preços antigos</span>
@@ -1737,16 +1741,20 @@ const ACOES_NOTA = {
         const g = n.paginas.slice(i, i + 3);
         n.analisando = `Lendo páginas ${g[0].n} a ${g.at(-1).n} de ${n.paginas.length}...`;
         const s = document.querySelector(".card.accent p.mt:last-child"); if (s) s.innerHTML = `<span class="spin"></span> ${esc(n.analisando)}`;
-        const r = await db.ia({ modo: "precos", imagens: g.map((p) => p.img), vagas });
+        const r = await db.ia({ modo: "precos", imagens: g.map((p) => p.img), vagas, licoes: await licoesAtivas() });
         fornecedor = fornecedor || r.fornecedor || ""; data = data || r.data || "";
         (r.itens || []).forEach((x) => itens.push(x));
       }
       // mesmo item da tabela em mais de uma linha: fica a última e as outras desmarcadas
       const visto = new Set();
       n.res = { fornecedor, data, itens: itens.reverse().map((x) => {
+        if (!(+x.valorUnitario) && +x.valorTotal && +x.quantidade) x.valorUnitario = x.valorTotal / x.quantidade;
         const destino = x.chave && vagas.some((v) => v.chave === x.chave) ? x.chave : x.novo?.categoria ? "novo" : "";
         const repetido = destino && destino !== "novo" && visto.has(destino); if (destino) visto.add(destino);
-        return { ...x, destino, valorNovo: +x.valorTabela || +x.valorUnitario || 0, usar: !!destino && !repetido && x.confianca !== "baixa" };
+        const valorNovo = Math.round((+x.valorTabela || +x.valorUnitario || 0) * 100) / 100;
+        const atual = vagas.find((v) => v.chave === destino)?.atual;
+        const igual = atual != null && Math.abs(atual - valorNovo) < 0.005;
+        return { ...x, destino, valorNovo, igual, usar: !!destino && !repetido && !igual && x.confianca !== "baixa" };
       }).reverse() };
     } catch (e) { toast(e.message || String(e), true); }
     n.analisando = ""; telaImportarNota();
@@ -1766,6 +1774,7 @@ const ACOES_NOTA = {
         else if (c === "puxador_unidade" || c === "puxador_metro") e.puxadores.push({ id: "pux_" + id, nome, modo: c === "puxador_metro" ? "metro" : "unidade", preco: x.valorNovo });
         else if (c === "led_fita") e.ledFitas.push({ id: "led_" + id, nome, cor: CORES_LED[nv.cor] ? nv.cor : "quente", metrosRolo: +nv.metrosRolo || 5, precoRolo: x.valorNovo });
         else if (c === "led_fonte") e.ledFontes.push({ id: "fonte_" + id, nome, preco: x.valorNovo });
+        else if (c === "outro") (e.outrosMateriais = e.outrosMateriais || []).push({ id: "mat_" + id, nome, unidade: nv.unidade || x.unidadeDoc || "unidade", preco: x.valorNovo });
         else continue;
         novos++;
       } else {
@@ -1773,10 +1782,23 @@ const ACOES_NOTA = {
         set(e, cam, Math.round(x.valorNovo * 100) / 100); atualizados++;
       }
     }
+    // aprende com o que você corrigiu na leitura da nota
+    const vagasAntes = vagasDaTabela(S.precos), forn = S.nota.res.fornecedor ? ` (fornecedor ${S.nota.res.fornecedor})` : "";
+    const licoes = [];
+    for (const x of S.nota.res.itens) {
+      if (!x.usar || !x.destino) continue;
+      if (x.destino !== "novo" && x.destino !== (x.chave || "")) {
+        const v = vagasAntes.find((y) => y.chave === x.destino);
+        if (v) licoes.push(`Nas notas de compra${forn}, o produto "${x.descricao}" corresponde ao item da tabela "${v.nome}".`);
+      }
+      const sugerido = Math.round((+x.valorTabela || +x.valorUnitario || 0) * 100) / 100;
+      if (Math.abs(sugerido - x.valorNovo) >= 0.01) licoes.push(`Nas notas de compra${forn}, "${x.descricao}" a R$ ${fmtBR(x.valorUnitario)} no documento vira R$ ${fmtBR(x.valorNovo)} na tabela (a IA tinha calculado R$ ${fmtBR(sugerido)}): conferir a quantidade por caixa/barra/rolo.`);
+    }
+    for (const t of licoes.slice(0, 10)) { try { await db.criarLicao({ texto: t, origem: "nota" }); } catch {} }
     b.disabled = true;
     try {
       await db.salvarConfig(e); S.precos = normalizarPrecos(clone(e)); S.ed = clone(S.precos);
-      toast(`Tabela atualizada: ${atualizados} preço(s)${novos ? ` e ${novos} item(ns) novo(s)` : ""}`);
+      toast(`Tabela atualizada: ${atualizados} preço(s)${novos ? ` e ${novos} item(ns) novo(s)` : ""}${licoes.length ? ` · 🧠 ${Math.min(10, licoes.length)} lição(ões) aprendida(s)` : ""}`);
       S.nota = null; telaMateriais(); scrollTo(0, 0);
     } catch (err) { b.disabled = false; toast(err.message, true); }
   },
@@ -1866,7 +1888,7 @@ const ACOES = {
     if (!ia.fotos.length && !ia.descricao.trim()) return toast("Mande uma foto ou escreva a explicação.", true);
     ia.carregando = true; telaIA();
     try {
-      const r = await db.analisarMovel({
+      const r = await db.analisarMovel({ licoes: await licoesAtivas(),
         descricao: ia.descricao, imagens: ia.fotos,
         chapas: pr.chapas.map(({ id, nome, tipo }) => ({ id, nome, tipo })),
         puxadores: pr.puxadores.map(({ id, nome, modo }) => ({ id, nome: `${nome} (${modo === "metro" ? "por metro" : "por unidade"})` })),
@@ -1909,6 +1931,7 @@ const ACOES = {
       puxadores: ["puxadores", { id: "pux_" + id, nome: "Puxador ", modo: "metro", preco: 0 }],
       ledFitas: ["ledFitas", { id: "led_" + id, nome: "Fita LED 12V", cor: "quente", metrosRolo: 5, precoRolo: 0 }],
       ledFontes: ["ledFontes", { id: "fonte_" + id, nome: "Fonte 12V ", preco: 0 }],
+      outrosMateriais: ["outrosMateriais", { id: "mat_" + id, nome: "", unidade: "unidade", preco: 0 }],
     };
     const [lista, item] = modelos[b.dataset.lista];
     S.ed[lista].push(item); rerender();
