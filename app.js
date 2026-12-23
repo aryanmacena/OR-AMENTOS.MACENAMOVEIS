@@ -144,11 +144,21 @@ function pintarSync(s = db.statusSync()) {
 }
 db.aoMudarSync((s) => pintarSync(s));
 
+// ---------------- zoom da tela (celular/tablet) ----------------
+const VP_NORMAL = "width=device-width, initial-scale=1, viewport-fit=cover";
+const VP_TRAVADO = "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover";
+function viewport(c) { const m = document.querySelector('meta[name="viewport"]'); if (m && m.content !== c) m.content = c; }
+// Volta a tela ao tamanho normal (desfaz zoom que ficou preso) e libera o zoom com os dedos
+function zoomNormal() { viewport(VP_TRAVADO); setTimeout(() => { if (!document.body.classList.contains("modo-esboco")) viewport(VP_NORMAL); }, 350); }
+window.addEventListener("orientationchange", () => setTimeout(zoomNormal, 300));
+
 // ---------------- roteador ----------------
 async function route() {
   S.onChange = null;
   if (S.quadro) { S.quadro.destruir(); S.quadro = null; }
+  const eraEsboco = document.body.classList.contains("modo-esboco");
   document.body.classList.remove("modo-esboco");
+  zoomNormal(); if (eraEsboco) viewport(VP_NORMAL);
   try {
     if (pendenteVis && S.visita) await salvarVisitaAgora();
     if (pendente && S.orc) await salvarAgora();
@@ -1003,6 +1013,7 @@ function telaEsboco() {
   S.ctx = S.esboco;
   const e = S.esboco;
   document.body.classList.add("modo-esboco");
+  viewport(VP_TRAVADO); // no esboço os dedos desenham e dão zoom no papel, não na página
   const ferr = [["lapis", "caneta", "Caneta"], ["borracha", "borracha", "Borracha"], ["texto", "texto", "Texto"]];
   const cores = [["#222222", "Preto"], ["#8b4513", "Marrom"], ["#1f5fbf", "Azul"], ["#c0392b", "Vermelho"]];
   const traços = [[2, "Fino"], [4, "Médio"], [8, "Grosso"]];

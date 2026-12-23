@@ -376,3 +376,16 @@ body { touch-action: manipulation; -webkit-tap-highlight-color: rgba(192, 82, 26
   .g2:not(.pares) { grid-template-columns: 1fr; }
   .span2 { grid-column: 1 / -1; }
 }
+
+/* ---------- Nada pode passar da largura da tela (no iPhone isso deixava a página "ampliada") ---------- */
+html, body { max-width: 100%; overflow-x: hidden; }
+.app, .main { min-width: 0; max-width: 100%; }
+.grid > *, .listrow > *, .row > *, .f, .card { min-width: 0; }
+input, select, textarea { max-width: 100%; min-width: 0; }
+img, canvas, video, svg { max-width: 100%; }
+.f > span, .head h1, .head p, .oitem .t, .oitem .s { overflow-wrap: anywhere; }
+.row { flex-wrap: wrap; }
+@media (max-width: 820px) {
+  .main { overflow-x: hidden; }
+  .card > div[style*="overflow-x"], .tblwrap { max-width: 100%; }
+}
