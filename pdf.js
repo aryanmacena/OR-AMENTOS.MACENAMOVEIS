@@ -74,7 +74,7 @@ export function montarHtmlPdf(orc, precosRaw, opts = {}) {
   const pg = pagamento(orc, precos, r.precoFinal);
   const emp = precos.empresa;
   const porItem = cond.modoPdf === "item";
-  const logo = emp.logoUrl || new URL("logo-macena.png", document.baseURI).href;
+  const logo = emp.logoUrl || new URL("logo-macena.png?v=15", document.baseURI).href;
 
   const linhaItem = (l) => {
     const ps = l.indices.map((i) => r.pecas[i]), p = ps[0];
