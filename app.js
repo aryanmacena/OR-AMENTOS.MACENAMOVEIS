@@ -155,6 +155,7 @@ window.addEventListener("orientationchange", () => setTimeout(zoomNormal, 300));
 // ---------------- roteador ----------------
 async function route() {
   S.onChange = null;
+  S.selJuntar = new Set();
   if (S.quadro) { S.quadro.destruir(); S.quadro = null; }
   const eraEsboco = document.body.classList.contains("modo-esboco");
   document.body.classList.remove("modo-esboco");
@@ -407,7 +408,8 @@ function pecasHtml() {
   if (!o.pecas.length) return `<div class="empty" style="padding:28px 16px"><div class="ic">🪵</div><b>Nenhuma peça ainda</b>Mande uma foto com a explicação do móvel e a IA monta as peças, ou adicione manualmente.</div>`;
   const r = calc();
   const pr = precosDoOrc();
-  const item = (p, i) => `<div class="pitem">
+  const item = (p, i) => `<div class="pitem ${S.selJuntar?.has(p.id) ? "sel" : ""}">
+    <label class="selj" title="Marcar para juntar"><input type="checkbox" data-act="selJuntar" data-id="${p.id}" ${S.selJuntar?.has(p.id) ? "checked" : ""}></label>
     <div class="th">${p.fotos?.[0] ? `<img src="${esc(p.fotos[0])}" alt="">` : String(i + 1).padStart(2, "0")}</div>
     <div class="info"><b>${esc(nomeItem(p))}${(+p.quantidade || 1) > 1 ? ` <span class="badge">${p.quantidade} un.</span>` : ""}${p.estrutura === "valor_fixo" || +p.precoManual > 0 ? ` <span class="badge">valor fechado</span>` : ""}</b>
       <small>${esc(descricaoTecnica(p, pr))}</small></div>
@@ -418,7 +420,9 @@ function pecasHtml() {
       <button class="btn ghost sm" data-act="excluirPeca" data-i="${i}" title="Excluir">🗑️</button>
     </div></div>`;
   return r.grupos.map((g) => `${g.nome || r.grupos.length > 1 ? `<div class="gcab"><span>${esc(g.nome || "Sem ambiente")}</span><b>${moeda(g.valor)}${g.ajustado ? " ✎" : ""}</b></div>` : ""}
-    ${g.itens.map((i) => item(r.pecas[i], i)).join("")}`).join("");
+    ${blocosJuntos(g.itens.map((i) => ({ ...r.pecas[i], _i: i }))).map((bl) => bl.length > 1
+      ? `<div class="junto"><div class="jcab">🔗 <b>${esc(bl[0].juntoNome || "Um móvel só")}</b> <span class="muted">· um móvel só no PDF · ${moeda(bl.reduce((s, x) => s + r.precoPorPeca[x._i], 0))}</span><span class="sp"></span><button class="btn ghost sm" data-act="renomearJunto" data-j="${bl[0].juntoId}">✏️ Nome</button><button class="btn ghost sm" data-act="separarJunto" data-j="${bl[0].juntoId}">Separar</button></div>${bl.map((x) => item(r.pecas[x._i], x._i)).join("")}</div>`
+      : item(r.pecas[bl[0]._i], bl[0]._i)).join("")}`).join("") + barraJuntar();
 }
 
 function ambientesHtml() {
@@ -679,6 +683,13 @@ function telaIA() {
   S.onChange = null;
 }
 
+// Peças que a IA marcou com o mesmo "conjunto" (no mesmo ambiente) viram um móvel só no PDF
+function aplicarConjuntos(pecas) {
+  const g = {};
+  pecas.forEach((p) => { const c = String(p.conjunto || "").trim(); if (c) (g[`${String(p.ambiente || "").trim().toLowerCase()}|${c.toLowerCase()}`] ||= []).push(p); });
+  for (const l of Object.values(g)) if (l.length > 1) { const id = "j_" + uid(); l.forEach((p) => { p.juntoId = id; p.juntoNome = String(l[0].conjunto).trim(); }); }
+  return pecas;
+}
 function sanitizarPecaIA(raw, pr, fotos) {
   const base = novaPeca(uid(), pr);
   const p = normalizarPeca({ ...base, ...raw, id: base.id }, pr);
@@ -738,11 +749,13 @@ function telaMateriais() {
   </div></div>
 
   <div class="card"><h2 class="sec">Parafusos e cola</h2>
-    ${sel("Como calcular", "consumiveisModo", [["media", "Pela média de cada móvel"], ["fechado", "Valor fechado por orçamento"]], { rr: true })}
+    ${sel("Como calcular", "consumiveisModo", [["media", "Média automática — o app estima sozinho (recomendado)"], ["fechado", "Valor fechado que eu digito"]], { rr: true })}
     ${S.ed.consumiveisModo === "fechado" ? `<div class="grid g2 mt">${inp("Valor fechado de parafusos e cola (R$ por orçamento)", "consumiveisValorFechado", { small: "dividido entre os móveis pelo tamanho de cada um" })}</div>
-    <p class="muted" style="margin:10px 0 0">Os campos abaixo ficam guardados para quando quiser voltar à média.</p>` : `<p class="muted" style="margin:8px 0">O app soma sozinho a média de parafusos e cola de cada móvel. Ajuste o consumo se a sua média for outra.</p>`}
+    <p class="muted" style="margin:10px 0 0">Os campos abaixo ficam guardados para quando quiser voltar à média.</p>` : `<p class="muted" style="margin:8px 0">Você não precisa contar nada: o app estima sozinho quantos parafusos e quanto de cola o orçamento vai gastar, olhando as peças e ferragens de cada móvel, e soma tudo. Se não tiver o preço, ele usa um preço médio. O resultado aparece no orçamento em “Parafusos e cola (média)”.</p>`}
     <div class="grid g3 mt">
-      ${inp("Parafusos (R$ por 100 un.)", "parafusoCento", { small: `vazio = média R$ ${PRECO_MEDIO.parafusoCento}` })}
+      ${inp("Caixa de parafuso: preço que paguei (R$)", "parafusoCaixa")}
+      ${inp("Quantos parafusos vêm na caixa", "parafusoCaixaQtd")}
+      ${inp("Ou parafusos por 100 un. (R$)", "parafusoCento", { small: `se tudo vazio = média R$ ${PRECO_MEDIO.parafusoCento}` })}
       ${inp("Cola: preço do latão (R$)", "colaLatao")}
       ${inp("Cola: quantos kg tem o latão", "colaLataoKg")}
       ${inp("Ou cola por kg (R$)", "colaKg", { small: `se tudo vazio = média R$ ${PRECO_MEDIO.colaKg}/kg` })}
@@ -1199,7 +1212,7 @@ async function analisarProjeto(info, paginas, aoAvancar) {
     delete p._tmp;
     return { ...p, paginas: x.paginas || [], fonte: x.fonte || "", confianca: x.confianca || "media", observacao: x.observacao || "", materialProjeto: x.materialProjeto || "", origem: "ia", doProjeto: true };
   });
-  return { itens: pecas, fora, resumo, duvidas, ia };
+  return { itens: aplicarConjuntos(pecas), fora, resumo, duvidas, ia };
 }
 
 // ---------- correções → memória da IA ----------
@@ -1250,6 +1263,7 @@ function textoCorrecao(c) {
   const mot = c.motivo ? ` Motivo: ${c.motivo}.` : "";
   if (c.tipo === "removido") return `Não orçar "${nome}" que a IA leu como marcenaria (${it.tipo}, ${it.medidas}).${mot}`;
   if (c.tipo === "adicionado") return `A IA deixou passar "${nome}" (${it.tipo}, ${it.medidas}) — procurar sempre esse tipo de móvel.${mot}`;
+  if (c.tipo === "juntado") return `Partes que a IA separou e são UM móvel só: ${(c.partes || []).join(" + ")} → "${c.nome}" (${it.ambiente || ""}). Registrar como o mesmo conjunto.`;
   if (c.tipo === "alterado") return `Em "${nome}" a leitura foi corrigida: ${(c.mudancas || []).map((m) => `${m.campo} ${m.antes} → ${m.depois}`).join("; ")}.${mot}`;
   return "";
 }
@@ -1418,6 +1432,20 @@ function linhaFicha(x, pr) {
   if (x.acabamento && x.acabamento !== "nenhum") t.push(ACABAMENTOS[x.acabamento]);
   return t.join(" · ");
 }
+// Agrupa itens marcados como "um móvel só" (mesmo juntoId), mantendo a ordem
+function blocosJuntos(lista) {
+  const out = [], porId = {};
+  for (const x of lista) {
+    if (x.juntoId && porId[x.juntoId]) { porId[x.juntoId].push(x); continue; }
+    const b = [x]; if (x.juntoId) porId[x.juntoId] = b; out.push(b);
+  }
+  return out;
+}
+function barraJuntar() {
+  const n = S.selJuntar?.size || 0;
+  if (n < 1) return `<p class="muted" style="font-size:13px;margin:-4px 0 14px">Dica: a IA separou partes de um mesmo móvel (ex.: armário e tampo)? Marque a caixinha de cada parte e junte como um móvel só. No PDF ele sai com um nome e um valor.</p>`;
+  return `<div class="barjunta"><span><b>${n}</b> marcado(s)</span><span class="sp"></span><button class="btn ghost sm" data-act="limparJuntar">Limpar</button><button class="btn sm" data-act="juntarSel" ${n < 2 ? "disabled" : ""}>🔗 Juntar como um móvel só</button></div>`;
+}
 function porAmbiente(lista) {
   const g = new Map();
   lista.forEach((x) => { const k = String(x.ambiente || "Sem ambiente").trim(); if (!g.has(k)) g.set(k, []); g.get(k).push(x); });
@@ -1439,7 +1467,8 @@ function telaProjeto() {
   <div class="row" style="margin:4px 0 12px"><h2 class="sec" style="margin:0">Móveis de marcenaria (${ativos.length})</h2><span class="sp"></span>
     <a class="btn sec sm" href="#/projeto/${proj.id}/item/novo">＋ Móvel que a IA não viu</a></div>
   ${ativos.length ? porAmbiente(ativos).map(([amb, lista]) => `<div class="card ambcard"><h3 class="amb">${esc(amb)}</h3>
-    ${lista.map((x) => `<div class="pitem">
+    ${blocosJuntos(lista).map((bl) => { const card = (x) => `<div class="proji ${S.selJuntar?.has(x.id) ? "sel" : ""}">
+      <label class="selj" title="Marcar para juntar"><input type="checkbox" data-act="selJuntar" data-id="${x.id}" ${S.selJuntar?.has(x.id) ? "checked" : ""}></label>
       <div class="pinfo"><div class="row" style="gap:8px;flex-wrap:wrap"><b>${esc(x.nome || TIPOS_MOVEL[x.tipo] || "Móvel")}</b>
         <span class="conf ${x.confianca || "media"}">${x.origem === "manual" ? "Você adicionou" : "Confiança " + (CONF[x.confianca] || "média").toLowerCase()}</span>
         ${x.fonte ? `<span class="muted" style="font-size:12px">de ${FONTE[x.fonte] || x.fonte}</span>` : ""}${chips(x)}</div>
@@ -1447,9 +1476,9 @@ function telaProjeto() {
         ${x.observacao ? `<div class="obsia">IA: ${esc(x.observacao)}</div>` : ""}</div>
       <div class="pacoes"><div class="preco">${moeda(precoDe[x.id] || 0)}</div>
         <a class="btn sec sm" href="#/projeto/${proj.id}/item/${x.id}">Editar</a><button class="btn ghost sm" data-act="tirarItem" data-id="${x.id}" title="Não é marcenaria / não orçar">Tirar</button></div>
-    </div>`).join("")}</div>`).join("") : `<div class="empty"><div class="ic">🪵</div><b>Nenhum móvel na lista</b>Adicione os móveis que a IA não viu.</div>`}
+    </div>`; return bl.length > 1 ? `<div class="junto"><div class="jcab">🔗 <b>${esc(bl[0].juntoNome || "Um móvel só")}</b> <span class="muted">· um móvel só no PDF · ${moeda(bl.reduce((s, x) => s + (precoDe[x.id] || 0), 0))}</span><span class="sp"></span><button class="btn ghost sm" data-act="renomearJunto" data-j="${bl[0].juntoId}">✏️ Nome</button><button class="btn ghost sm" data-act="separarJunto" data-j="${bl[0].juntoId}">Separar</button></div>${bl.map(card).join("")}</div>` : card(bl[0]); }).join("")}</div>`).join("") + barraJuntar() : `<div class="empty"><div class="ic">🪵</div><b>Nenhum móvel na lista</b>Adicione os móveis que a IA não viu.</div>`}
   ${tirados.length ? `<details class="card"><summary><b>Tirados do orçamento (${tirados.length})</b></summary>
-    ${tirados.map((x) => `<div class="pitem off"><div class="pinfo"><b>${esc(x.nome)}</b> <span class="muted">${esc(x.ambiente || "")}</span><div class="ficha">${linhaFicha(x, pr)}</div></div>
+    ${tirados.map((x) => `<div class="proji off"><div class="pinfo"><b>${esc(x.nome)}</b> <span class="muted">${esc(x.ambiente || "")}</span><div class="ficha">${linhaFicha(x, pr)}</div></div>
       <div class="pacoes"><button class="btn sec sm" data-act="voltarItem" data-id="${x.id}">Voltar para o orçamento</button></div></div>`).join("")}</details>` : ""}`;
 
   const lev = r.quantidades || {};
@@ -1565,7 +1594,43 @@ async function telaMemoria() {
   };
 }
 
+// Lista de peças da tela atual (projeto ou orçamento) para juntar/separar
+function pecasDaTela() { return S.view === telaProjeto && S.proj ? S.proj.itens : S.orc?.pecas || []; }
+async function salvarTelaJunto() {
+  if (S.view === telaProjeto && S.proj) { await atualizarOrcDoProjeto(S.proj); agendarEnsinar(); telaProjeto(); }
+  else { await salvarAgora(); rerender(); }
+}
 const ACOES_PROJ = {
+  selJuntar(b) { S.selJuntar = S.selJuntar || new Set(); b.checked ? S.selJuntar.add(b.dataset.id) : S.selJuntar.delete(b.dataset.id); rerender(); },
+  limparJuntar() { S.selJuntar = new Set(); rerender(); },
+  async juntarSel() {
+    const lista = pecasDaTela().filter((x) => S.selJuntar?.has(x.id));
+    if (lista.length < 2) return;
+    const amb = new Set(lista.map((x) => String(x.ambiente || "").trim().toLowerCase()));
+    if (amb.size > 1 && !confirm("As partes marcadas estão em ambientes diferentes. Juntar mesmo assim? (vão para o ambiente da primeira)")) return;
+    const nome = await pedirTexto("Nome do móvel para o cliente (como vai sair no PDF)", lista[0].juntoNome || lista[0].nome || "");
+    if (nome === null) return;
+    const id = lista.find((x) => x.juntoId)?.juntoId || "j_" + uid();
+    for (const x of lista) { x.juntoId = id; x.juntoNome = nome.trim() || lista[0].nome || "Móvel"; x.ambiente = lista[0].ambiente; }
+    if (S.view === telaProjeto && S.proj) {
+      S.proj.correcoes = S.proj.correcoes || [];
+      S.proj.correcoes.push({ tipo: "juntado", itemId: id, item: resumoItem(lista[0]), partes: lista.map((x) => x.nome || TIPOS_MOVEL[x.tipo]), nome: lista[0].juntoNome, em: new Date().toISOString(), aprendido: false });
+    }
+    S.selJuntar = new Set();
+    await salvarTelaJunto(); toast("Juntado: no PDF sai como um móvel só");
+  },
+  async separarJunto(b) {
+    pecasDaTela().forEach((x) => { if (x.juntoId === b.dataset.j) { delete x.juntoId; delete x.juntoNome; } });
+    if (S.proj?.correcoes) S.proj.correcoes = S.proj.correcoes.filter((c) => !(c.tipo === "juntado" && c.itemId === b.dataset.j && !c.aprendido));
+    await salvarTelaJunto();
+  },
+  async renomearJunto(b) {
+    const l = pecasDaTela().filter((x) => x.juntoId === b.dataset.j); if (!l.length) return;
+    const nome = await pedirTexto("Nome do móvel para o cliente", l[0].juntoNome || "");
+    if (nome === null || !nome.trim()) return;
+    l.forEach((x) => { x.juntoNome = nome.trim(); });
+    await salvarTelaJunto();
+  },
   async lerProjeto(el) {
     const files = [...el.files]; if (!files.length) return;
     const im = S.imp;
@@ -1694,6 +1759,7 @@ function vagasDaTabela(e) {
   v.push({ chave: "fitaPorMetro", nome: "Fita de borda", unidade: "metro", atual: +e.fitaPorMetro || 0 });
   v.push({ chave: "tintaM2", nome: "Pintura", unidade: "m²", atual: +e.tintaM2 || 0 });
   v.push({ chave: "parafusoCento", nome: "Parafusos para montagem (preço por 100 unidades)", unidade: "cento (100 un.)", atual: +e.parafusoCento || 0 });
+  v.push({ chave: "parafusoCaixa", nome: "Caixa de parafusos para montagem (preço da caixa)", unidade: "caixa", atual: +e.parafusoCaixa || 0 });
   v.push({ chave: "colaLatao", nome: "Cola para montagem (PVA/branca) — preço do latão", unidade: "latão", atual: +e.colaLatao || 0 });
   v.push({ chave: "colaKg", nome: "Cola para montagem (PVA/branca) — por kg", unidade: "kg", atual: +e.colaKg || 0 });
   v.push({ chave: "lacaM2", nome: "Laca", unidade: "m²", atual: +e.lacaM2 || 0 });
@@ -1938,7 +2004,7 @@ const ACOES = {
         kits: pr.kits.map(({ id, nome }) => ({ id, nome })),
         ledFitas: pr.ledFitas.map((x) => ({ id: x.id, nome: nomeLed(x) })),
       });
-      ia.resultado = { ...r, pecas: (r.pecas || []).map((p) => sanitizarPecaIA(p, pr, [])) };
+      ia.resultado = { ...r, pecas: aplicarConjuntos((r.pecas || []).map((p) => sanitizarPecaIA(p, pr, []))) };
       ia.sel = ia.resultado.pecas.map(() => true);
       if (!ia.resultado.pecas.length) toast("A IA não encontrou peças. Explique com mais detalhes.", true);
     } catch (e) { toast(e.message, true); }

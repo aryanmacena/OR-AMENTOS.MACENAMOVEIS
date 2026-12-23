@@ -46,7 +46,21 @@ export function pagamento(orc, precos, total) {
   };
 }
 
-export function montarHtmlPdf(orc, precosRaw) {
+// Junta as peças marcadas como "um móvel só" (mesmo juntoId) numa linha só, com o valor somado
+export function linhasDoGrupo(r, itens) {
+  const out = [], porId = {};
+  for (const i of itens) {
+    const p = r.pecas[i], id = p.juntoId;
+    if (id && porId[id]) { porId[id].indices.push(i); porId[id].preco += r.precoPorPeca[i]; continue; }
+    const linha = { indices: [i], preco: r.precoPorPeca[i], nome: (id && p.juntoNome) || nomeItem(p) };
+    if (id) porId[id] = linha;
+    out.push(linha);
+  }
+  return out;
+}
+
+export function montarHtmlPdf(orc, precosRaw, opts = {}) {
+  const { autoPrint = true, barra = true } = opts;
   const precos = normalizarPrecos(precosRaw);
   const r = calcularDoOrcamento(orc, precos);
   const cond = condicoesDoOrcamento(orc, precos);
@@ -55,18 +69,19 @@ export function montarHtmlPdf(orc, precosRaw) {
   const porItem = cond.modoPdf === "item";
   const logo = emp.logoUrl || new URL("logo-macena.png", document.baseURI).href;
 
-  const linhaItem = (i) => {
-    const p = r.pecas[i];
-    const q = Math.max(1, +p.quantidade || 1);
-    const det = cond.mostrarDetalhes ? [p.estrutura !== "valor_fixo" ? p.descricao : "", descricaoTecnica(p, precos)].filter(Boolean).join(" · ") : "";
-    const foto = cond.mostrarFotos && p.fotos?.[0] ? `<img class="foto" src="${esc(p.fotos[0])}" alt="">` : "";
-    return `<div class="item">${foto}<div class="nome">${esc(nomeItem(p))}${q > 1 ? ` (${q} un.)` : ""}${det ? `<div class="det">${esc(det)}</div>` : ""}</div>
-      ${porItem && r.precoPorPeca[i] >= 0.005 ? `<div class="preco">${moeda(r.precoPorPeca[i])}</div>` : ""}</div>`;
+  const linhaItem = (l) => {
+    const ps = l.indices.map((i) => r.pecas[i]), p = ps[0];
+    const q = ps.length === 1 ? Math.max(1, +p.quantidade || 1) : 1;
+    const det = cond.mostrarDetalhes ? ps.map((x) => [x.estrutura !== "valor_fixo" ? x.descricao : "", descricaoTecnica(x, precos)].filter(Boolean).join(" · ")).filter(Boolean).join(" + ") : "";
+    const fp = ps.find((x) => x.fotos?.[0]);
+    const foto = cond.mostrarFotos && fp ? `<img class="foto" src="${esc(fp.fotos[0])}" alt="">` : "";
+    return `<div class="item">${foto}<div class="nome">${esc(l.nome)}${q > 1 ? ` (${q} un.)` : ""}${det ? `<div class="det">${esc(det)}</div>` : ""}</div>
+      ${porItem && l.preco >= 0.005 ? `<div class="preco">${moeda(l.preco)}</div>` : ""}</div>`;
   };
 
   const blocos = r.grupos.map((g) => {
     const cab = g.nome ? `<div class="grupo">${esc(g.nome.toUpperCase())}</div>` : "";
-    const itens = g.itens.map(linhaItem).join("");
+    const itens = linhasDoGrupo(r, g.itens).map(linhaItem).join("");
     const sub = !porItem ? `<div class="subtotal"><span>VALOR TOTAL ${g.nome ? artigo(g.nome) + esc(g.nome.toUpperCase()) : "DOS ITENS"}</span><b>${moeda(g.valor)}</b></div>` : "";
     return `<div class="bloco">${cab}${itens}${sub}</div>`;
   }).join("") || `<div class="item"><div class="nome" style="color:#999">Nenhum item adicionado</div></div>`;
@@ -119,9 +134,9 @@ body{font-family:Inter,Arial,sans-serif;color:#2d2d2d;-webkit-print-color-adjust
 .barra button{background:#8b4513;color:#fff;border:0;padding:11px 22px;border-radius:7px;font:700 14px Inter,Arial;cursor:pointer}
 @page{size:A4;margin:0}
 @media print{html{background:#fff}.barra{display:none}.pagina{margin:0;box-shadow:none;zoom:.8538;min-height:0}}
-@media screen and (max-width:960px){.pagina{zoom:calc(100vw / 960px)}}
+html,body{overflow-x:hidden}
 </style></head><body>
-<div class="barra"><button onclick="window.print()">⬇ Salvar PDF / Imprimir</button></div>
+${barra ? `<div class="barra"><button onclick="window.print()">⬇ Salvar PDF / Imprimir</button></div>` : ""}
 <div class="pagina">
   <div class="topo"><img src="${esc(logo)}" alt="${esc(emp.nome)}"><div class="data"><b>Data:</b>&nbsp; ${hoje()}</div></div>
   <div class="cliente"><b>Cliente:</b> ${esc(orc.cliente_nome || "—")}</div>
@@ -142,8 +157,13 @@ body{font-family:Inter,Arial,sans-serif;color:#2d2d2d;-webkit-print-color-adjust
   <div class="prazo">${esc(pg.prazo)}</div>
 </div>
 <script>
-  // Espera fontes e imagens carregarem antes de abrir a impressão
-  window.addEventListener("load", function () { (document.fonts ? document.fonts.ready : Promise.resolve()).then(function () { setTimeout(function () { window.print(); }, 300); }); });
+  // Na tela pequena (celular), encolhe a folha para caber na largura
+  function caber() { var pg = document.querySelector(".pagina"); if (!pg) return; var w = document.documentElement.clientWidth; pg.style.zoom = w < 960 ? (w / 960) : ""; }
+  caber(); window.addEventListener("resize", caber);
+  window.addEventListener("beforeprint", function () { var pg = document.querySelector(".pagina"); if (pg) pg.style.zoom = ""; });
+  window.addEventListener("afterprint", caber);
+  ${autoPrint ? `// Espera fontes e imagens carregarem antes de abrir a impressão
+  window.addEventListener("load", function () { (document.fonts ? document.fonts.ready : Promise.resolve()).then(function () { setTimeout(function () { window.print(); }, 300); }); });` : ""}
 </script>
 </body></html>`;
 }
@@ -158,14 +178,30 @@ function artigo(nome) {
   return "DO ";
 }
 
+// Mostra o PDF dentro do app, com botão para voltar ao orçamento
 export function abrirPdf(orc, precos) {
-  const html = montarHtmlPdf(orc, precos);
-  const w = window.open("", "_blank");
-  if (!w) {
-    location.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
-    return;
-  }
-  w.document.open(); w.document.write(html); w.document.close();
+  const html = montarHtmlPdf(orc, precos, { autoPrint: false, barra: false });
+  document.getElementById("visorpdf")?.remove();
+  const v = document.createElement("div");
+  v.id = "visorpdf";
+  v.innerHTML = `<div class="vpbar"><button class="btn sec" data-v="voltar">← Voltar ao orçamento</button><span class="sp"></span>
+    <button class="btn" data-v="imprimir">⬇ Salvar PDF / Imprimir</button></div><iframe title="PDF do orçamento"></iframe>`;
+  document.body.appendChild(v);
+  document.body.classList.add("com-visor");
+  const fr = v.querySelector("iframe");
+  fr.srcdoc = html;
+  const fechar = () => { v.remove(); document.body.classList.remove("com-visor"); window.removeEventListener("popstate", aoVoltar); };
+  const aoVoltar = () => fechar();
+  history.pushState({ visorPdf: true }, "", location.href);
+  window.addEventListener("popstate", aoVoltar);
+  v.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-v]"); if (!b) return;
+    if (b.dataset.v === "voltar") { if (history.state?.visorPdf) history.back(); else fechar(); }
+    if (b.dataset.v === "imprimir") {
+      try { fr.contentWindow.focus(); fr.contentWindow.print(); }
+      catch { const w = window.open(URL.createObjectURL(new Blob([montarHtmlPdf(orc, precos)], { type: "text/html" })), "_blank"); if (!w) location.href = URL.createObjectURL(new Blob([montarHtmlPdf(orc, precos)], { type: "text/html" })); }
+    }
+  });
 }
 
 export function mensagemWhatsApp(orc, precos) {
@@ -175,7 +211,7 @@ export function mensagemWhatsApp(orc, precos) {
   const pg = pagamento(orc, pr, r.precoFinal);
   const porItem = cond.modoPdf === "item";
   const linhas = r.grupos.map((g) => {
-    const itens = g.itens.map((i) => `• ${nomeItem(r.pecas[i])}${porItem && r.precoPorPeca[i] >= 0.005 ? ` — ${moeda(r.precoPorPeca[i])}` : ""}`).join("\n");
+    const itens = linhasDoGrupo(r, g.itens).map((l) => `• ${l.nome}${porItem && l.preco >= 0.005 ? ` — ${moeda(l.preco)}` : ""}`).join("\n");
     return `${g.nome ? `*${g.nome}*\n` : ""}${itens}${!porItem ? `\n_Total ${g.nome || "dos itens"}: ${moeda(g.valor)}_` : ""}`;
   }).join("\n\n");
   return `Olá${orc.cliente_nome ? ", " + orc.cliente_nome.split(" ")[0] : ""}! Segue o orçamento da ${pr.empresa.nome}:\n\n${linhas}\n\n*Valor total: ${moeda(r.precoFinal)}*\nEntrada de ${moeda(pg.entrada)} na aprovação e ${moeda(pg.restante)} na entrega, ou em até ${cond.parcelas}x no cartão.\nPrazo de entrega: ${pg.prazo}.\nProposta válida por ${cond.validadeDias} dias.\n\nEstou enviando o PDF com os detalhes.`;

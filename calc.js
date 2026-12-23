@@ -53,7 +53,7 @@ export const PRECOS_PADRAO = {
   // Acabamentos
   fitaPorMetro: 1.5,
   // Parafusos e cola: preço e consumo médio por móvel
-  parafusoCento: 0, colaKg: 0, colaLatao: 0, colaLataoKg: 0,
+  parafusoCento: 0, parafusoCaixa: 0, parafusoCaixaQtd: 0, colaKg: 0, colaLatao: 0, colaLataoKg: 0,
   consumiveisModo: "media", consumiveisValorFechado: 0, // "media" = pela média de cada móvel · "fechado" = valor fechado por orçamento
   consumoParafusoPainel: 6, consumoParafusoDobradica: 4, consumoParafusoCorredica: 12, consumoParafusoPuxador: 2, consumoParafusoKit: 12, consumoParafusoPistao: 4,
   consumoColaM2: 40,
@@ -323,7 +323,8 @@ export function metrosPuxador(m) {
 // Quantidades e custos de UMA unidade (chapas e rolos de LED são somados no projeto)
 // Quando o preço não foi preenchido, usa uma média estimada (troque pelo seu preço na tabela)
 export const PRECO_MEDIO = { parafusoCento: 12, colaKg: 18 };
-export function precoParafusoCento(p) { return n(p.parafusoCento) || PRECO_MEDIO.parafusoCento; }
+// Preço do cento de parafusos: usa a caixa (preço ÷ quantidade × 100) se preenchida
+export function precoParafusoCento(p) { return n(p.parafusoCaixa) > 0 && n(p.parafusoCaixaQtd) > 0 ? (n(p.parafusoCaixa) / n(p.parafusoCaixaQtd)) * 100 : n(p.parafusoCento) || PRECO_MEDIO.parafusoCento; }
 // Preço da cola por kg: usa o latão (preço ÷ kg) se preenchido
 export function precoColaKg(p) { return n(p.colaLatao) > 0 && n(p.colaLataoKg) > 0 ? n(p.colaLatao) / n(p.colaLataoKg) : n(p.colaKg) || PRECO_MEDIO.colaKg; }
 
@@ -495,7 +496,7 @@ export function calcularOrcamento(orc, precosRaw) {
   if (soma("fita") > 0 && !n(precos.fitaPorMetro)) avisos.push("Fita de borda está com preço zerado.");
   if (precos.consumiveisModo === "fechado") { if (pecas.length && !n(precos.consumiveisValorFechado)) avisos.push("Parafusos e cola: falta o valor fechado (Tabela de Materiais › Parafusos e cola)."); }
   else {
-    if (soma("parafusos") > 0 && !n(precos.parafusoCento)) avisos.push(`Parafusos: usando preço médio estimado (R$ ${PRECO_MEDIO.parafusoCento} o cento). Coloque o seu na Tabela de Materiais.`);
+    if (soma("parafusos") > 0 && !n(precos.parafusoCento) && !(n(precos.parafusoCaixa) && n(precos.parafusoCaixaQtd))) avisos.push(`Parafusos: usando preço médio estimado (R$ ${PRECO_MEDIO.parafusoCento} o cento). Coloque o seu na Tabela de Materiais.`);
     if (soma("colaKg") > 0 && !(n(precos.colaKg) || (n(precos.colaLatao) && n(precos.colaLataoKg)))) avisos.push(`Cola: usando preço médio estimado (R$ ${PRECO_MEDIO.colaKg} o kg). Coloque o seu na Tabela de Materiais.`);
   }
   pecas.forEach((p, i) => {
