@@ -53,7 +53,8 @@ export const PRECOS_PADRAO = {
   // Acabamentos
   fitaPorMetro: 1.5,
   // Parafusos e cola: preço e consumo médio por móvel
-  parafusoCento: 0, colaKg: 0,
+  parafusoCento: 0, colaKg: 0, colaLatao: 0, colaLataoKg: 0,
+  consumiveisModo: "media", consumiveisValorFechado: 0, // "media" = pela média de cada móvel · "fechado" = valor fechado por orçamento
   consumoParafusoPainel: 6, consumoParafusoDobradica: 4, consumoParafusoCorredica: 12, consumoParafusoPuxador: 2, consumoParafusoKit: 12, consumoParafusoPistao: 4,
   consumoColaM2: 40,
   tintaM2: 0,
@@ -320,6 +321,12 @@ export function metrosPuxador(m) {
 }
 
 // Quantidades e custos de UMA unidade (chapas e rolos de LED são somados no projeto)
+// Quando o preço não foi preenchido, usa uma média estimada (troque pelo seu preço na tabela)
+export const PRECO_MEDIO = { parafusoCento: 12, colaKg: 18 };
+export function precoParafusoCento(p) { return n(p.parafusoCento) || PRECO_MEDIO.parafusoCento; }
+// Preço da cola por kg: usa o latão (preço ÷ kg) se preenchido
+export function precoColaKg(p) { return n(p.colaLatao) > 0 && n(p.colaLataoKg) > 0 ? n(p.colaLatao) / n(p.colaLataoKg) : n(p.colaKg) || PRECO_MEDIO.colaKg; }
+
 export function levantamentoPeca(m, precos) {
   const pecas = listarPecas(m);
   const caix = m.estrutura === "caixaria";
@@ -368,8 +375,8 @@ export function levantamentoPeca(m, precos) {
     corredicas: corredicas * n(corredica?.preco),
     puxadores: puxadoresUn * n(pux?.preco) + puxadorMetros * n(pux?.preco),
     fontes: fontes * n(fonte?.preco),
-    parafusos: (parafusos / 100) * n(precos.parafusoCento),
-    cola: colaKg * n(precos.colaKg),
+    parafusos: precos.consumiveisModo === "fechado" ? 0 : (parafusos / 100) * precoParafusoCento(precos),
+    cola: precos.consumiveisModo === "fechado" ? 0 : colaKg * precoColaKg(precos),
     vidros,
     metalon,
     outros,
@@ -425,6 +432,12 @@ export function calcularOrcamento(orc, precosRaw) {
     for (const [id, m] of Object.entries(l.led)) { const f = led.find((x) => x.id === id); if (f && f.metros > 0) c += (m / f.metros) * f.custo; }
     return c;
   });
+  // Parafusos e cola com valor fechado por orçamento: divide entre os móveis pelo custo de cada um
+  const fechadoConsumiveis = precos.consumiveisModo === "fechado" && pecas.length ? n(precos.consumiveisValorFechado) : 0;
+  if (fechadoConsumiveis > 0) {
+    const tot = custoPorPeca.reduce((s, v) => s + v, 0);
+    custoPorPeca.forEach((v, i) => { const parte = tot > 0 ? (v / tot) * fechadoConsumiveis : fechadoConsumiveis / pecas.length; custoPorPeca[i] += parte; levs[i].custos.consumiveisFechado = parte; });
+  }
 
   const custoChapas = chapas.reduce((s, c) => s + c.custo, 0);
   const custoLed = led.reduce((s, c) => s + c.custo, 0) + levs.reduce((s, l) => s + l.custos.fontes, 0);
@@ -480,8 +493,11 @@ export function calcularOrcamento(orc, precosRaw) {
   chapas.forEach((c) => { if (c.faltando) avisos.push("Uma peça usa uma chapa que não está mais na tabela."); else if (!c.preco) avisos.push(`${c.nome} está com preço zerado.`); });
   led.forEach((f) => { if (!f.preco) avisos.push(`${f.nome} está com preço zerado.`); });
   if (soma("fita") > 0 && !n(precos.fitaPorMetro)) avisos.push("Fita de borda está com preço zerado.");
-  if (soma("parafusos") > 0 && !n(precos.parafusoCento)) avisos.push("Parafusos estão com preço zerado (Tabela de Materiais › Parafusos e cola).");
-  if (soma("colaKg") > 0 && !n(precos.colaKg)) avisos.push("Cola está com preço zerado (Tabela de Materiais › Parafusos e cola).");
+  if (precos.consumiveisModo === "fechado") { if (pecas.length && !n(precos.consumiveisValorFechado)) avisos.push("Parafusos e cola: falta o valor fechado (Tabela de Materiais › Parafusos e cola)."); }
+  else {
+    if (soma("parafusos") > 0 && !n(precos.parafusoCento)) avisos.push(`Parafusos: usando preço médio estimado (R$ ${PRECO_MEDIO.parafusoCento} o cento). Coloque o seu na Tabela de Materiais.`);
+    if (soma("colaKg") > 0 && !(n(precos.colaKg) || (n(precos.colaLatao) && n(precos.colaLataoKg)))) avisos.push(`Cola: usando preço médio estimado (R$ ${PRECO_MEDIO.colaKg} o kg). Coloque o seu na Tabela de Materiais.`);
+  }
   pecas.forEach((p, i) => {
     const l = levs[i], nm = nomeItem(p);
     if (l.dobradicas && !n(precos.dobradicas?.[p.dobradicaModelo]?.[p.dobradicaAltura])) avisos.push(`Dobradiça ${ALTURAS_DOBRADICA[p.dobradicaAltura].toLowerCase()} ${MODELOS_DOBRADICA[p.dobradicaModelo].toLowerCase()} está com preço zerado.`);
@@ -508,7 +524,7 @@ export function calcularOrcamento(orc, precosRaw) {
     custoAcabamentos: somaC("fita") + somaC("acabamento"),
     custoFerragens: somaC("dobradicas") + somaC("pistoes") + somaC("kits") + somaC("corredicas") + somaC("puxadores"),
     custoOutros: somaC("outros"),
-    custoConsumiveis: somaC("parafusos") + somaC("cola"),
+    custoConsumiveis: somaC("parafusos") + somaC("cola") + fechadoConsumiveis,
     custoMaterial, maoDeObra, frete, extras, extrasLista, custoTotal, multiplicador: mult,
     precoBruto, desconto, precoFinal, lucro: precoFinal - custoTotal,
     custoPorPeca, precoPorPeca, avisos: [...new Set(avisos)],
