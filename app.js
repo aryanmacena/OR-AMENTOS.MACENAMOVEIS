@@ -83,6 +83,15 @@ function area(label, path, o = {}) {
   <textarea class="in" data-b="${path}" ${linhas ? "data-lines" : ""} placeholder="${esc(o.ph || "")}" rows="${o.rows || 3}">${esc(linhas ? v.join("\n") : v ?? "")}</textarea></label>`;
 }
 
+// Lê valor no jeito brasileiro: "3.500" = 3500 · "3.500,50" = 3500,5 · "3500.5" = 3500,5
+function valorBR(t) {
+  t = String(t ?? "").replace(/[^\d,.-]/g, "");
+  let v;
+  if (t.includes(",")) v = parseFloat(t.replace(/\./g, "").replace(",", "."));
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) v = parseFloat(t.replace(/\./g, ""));
+  else v = parseFloat(t);
+  return isFinite(v) ? v : 0;
+}
 function aplicar(el) {
   let v;
   if (el.type === "checkbox") v = el.checked;
@@ -464,6 +473,12 @@ function resumoHtml() {
   return `<div class="resumo">
     <div class="lbl">Valor para o cliente</div>
     <div class="val">${moeda(r.precoFinal)}</div>
+    <div class="vfech">
+      <label>Arredondar / fechar o valor para:</label>
+      <div class="row" style="gap:6px;flex-wrap:nowrap"><div class="valedit"><span>R$</span><input inputmode="decimal" id="valorFinalInp" placeholder="${moeda(r.valorCalculado).replace(/^R\$\s*/, "")}" value="${r.valorFechado ? moeda(r.precoFinal).replace(/^R\$\s*/, "") : ""}"></div>
+      <button class="btn sm" data-act="aplicarValorFinal">OK</button>${r.valorFechado ? `<button class="btn sm ghost" data-act="limparValorFinal" title="Voltar ao valor calculado">↺</button>` : ""}</div>
+      <small>${r.valorFechado ? `Calculado: ${moeda(r.valorCalculado)} · diferença de ${moeda(r.precoFinal - r.valorCalculado)} dividida por igual entre os ${r.pecas.length} móveis` : "A diferença é dividida por igual entre os móveis"}</small>
+    </div>
     <div class="mini"><div>Custo total<b>${moeda(r.custoTotal)}</b></div><div>Lucro<b>${moeda(r.lucro)}</b></div><div>Multiplicador<b>×${num(r.multiplicador, 2)}</b></div></div>
     <div class="row"><button class="btn" data-act="pdf" style="flex:1">⬇ Gerar PDF</button><button class="btn wa" data-act="whats" style="flex:1">WhatsApp</button></div>
   </div>
@@ -1780,7 +1795,7 @@ function caminhoReal(e, chave) {
   if (Array.isArray(e[l])) { const i = e[l].findIndex((x) => x.id === id); return i < 0 ? null : `${l}.${i}.${campo}`; }
   return chave;
 }
-const numBR = (t) => { t = String(t ?? "").replace(/[^\d,.-]/g, ""); const v = t.includes(",") ? parseFloat(t.replace(/\./g, "").replace(",", ".")) : parseFloat(t); return isFinite(v) ? v : 0; };
+const numBR = (t) => valorBR(t);
 const fmtBR = (v) => (Math.round((+v || 0) * 100) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const CATS_NOVO = { outro: "Outro material", chapa_estrutural: "Chapa estrutural", chapa_fundo: "Chapa de fundo 6mm", corredica: "Corrediça", pistao: "Pistão", kit: "Kit porta de correr", puxador_unidade: "Puxador por unidade", puxador_metro: "Puxador por metro (perfil)", led_fita: "Fita de LED (rolo)", led_fonte: "Fonte de LED" };
@@ -1926,6 +1941,14 @@ const ACOES = {
   filtro(b) { S.filtro = b.dataset.v; telaLista(); },
 
   pdf() { salvarAgora(); abrirPdf(S.orc, precosDoOrc()); },
+  async aplicarValorFinal() {
+    const el = document.getElementById("valorFinalInp"); if (!el) return;
+    const v = valorBR(el.value);
+    S.orc.condicoes.valorFinal = v > 0 ? Math.round(v * 100) / 100 : 0;
+    await salvarAgora(); rerender();
+    toast(S.orc.condicoes.valorFinal ? `Valor fechado em ${moeda(S.orc.condicoes.valorFinal)}` : "Voltou ao valor calculado");
+  },
+  async limparValorFinal() { S.orc.condicoes.valorFinal = 0; await salvarAgora(); rerender(); toast("Voltou ao valor calculado"); },
   async whats(b) {
     salvarAgora();
     if (b) b.disabled = true;
@@ -2160,11 +2183,13 @@ Object.assign(ACOES, ACOES_PROJ, ACOES_NOTA);
 root.addEventListener("change", async (e) => {
   const id = e.target.dataset?.valorItem; if (!id || !S.proj) return;
   const it = S.proj.itens.find((x) => x.id === id); if (!it) return;
-  const t = String(e.target.value).replace(/[^\d,.]/g, "");
-  const v = t.includes(",") ? parseFloat(t.replace(/\./g, "").replace(",", ".")) : parseFloat(t);
+  const v = valorBR(e.target.value);
   it.precoManual = v > 0 ? Math.round(v * 100) / 100 : 0;
   await atualizarOrcDoProjeto(S.proj); rerender();
   toast(it.precoManual ? `Valor de "${it.nome || "móvel"}" ajustado` : "Voltou ao valor calculado");
 });
-root.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.dataset?.valorItem) e.target.blur(); });
+root.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.dataset?.valorItem) e.target.blur();
+  if (e.key === "Enter" && e.target.id === "valorFinalInp") { e.preventDefault(); ACOES.aplicarValorFinal(); }
+});
 route();

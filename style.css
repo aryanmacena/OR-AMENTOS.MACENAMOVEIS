@@ -407,3 +407,10 @@ body.com-visor { overflow: hidden; }
 .cols > * { min-width: 0; }
 @media (max-width: 980px) { .cols { grid-template-columns: minmax(0, 1fr) !important; } }
 .pitem .info small { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.resumo .vfech { background: rgba(255,255,255,.12); border-radius: 12px; padding: 10px 12px; margin: -4px 0 14px; }
+.resumo .vfech label { display: block; font-size: 12px; font-weight: 700; opacity: .9; margin-bottom: 6px; }
+.resumo .vfech small { display: block; font-size: 11.5px; opacity: .85; margin-top: 6px; }
+.resumo .vfech .valedit { flex: 1; background: #fff; color: var(--text); }
+.resumo .vfech .valedit input { width: 100%; color: var(--text); }
+.resumo .vfech .btn.sm { background: #fff; color: var(--primary-d); }
+.resumo .vfech .btn.ghost { background: rgba(255,255,255,.2); color: #fff; }

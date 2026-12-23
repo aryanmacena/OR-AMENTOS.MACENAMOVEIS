@@ -485,9 +485,18 @@ export function calcularOrcamento(orc, precosRaw) {
     g.valor = g.ajustado ? v : g.calculado;
     if (g.ajustado && g.calculado > 0) for (const i of g.itens) precoPorPeca[i] *= g.valor / g.calculado;
   }
-  const precoBruto = grupos.reduce((s, g) => s + g.valor, 0);
+  let precoBruto = grupos.reduce((s, g) => s + g.valor, 0);
   const desconto = n(orc.desconto);
-  const precoFinal = Math.max(precoBruto - desconto, 0);
+  let precoFinal = Math.max(precoBruto - desconto, 0);
+  // Valor final fechado (ex.: arredondar 3.425,45 para 3.500): a diferença é dividida por igual entre os móveis
+  const valorCalculado = precoFinal;
+  const fechado = n(orc.valorFinal);
+  if (fechado > 0 && pecas.length) {
+    const dif = fechado - precoFinal, parte = dif / pecas.length;
+    pecas.forEach((p, i) => { precoPorPeca[i] += parte; });
+    for (const g of grupos) { g.valor += parte * g.itens.length; g.calculado += parte * g.itens.length; }
+    precoBruto += dif; precoFinal = fechado;
+  }
 
   // Avisos de preço faltando
   const avisos = [];
@@ -527,7 +536,7 @@ export function calcularOrcamento(orc, precosRaw) {
     custoOutros: somaC("outros"),
     custoConsumiveis: somaC("parafusos") + somaC("cola") + fechadoConsumiveis,
     custoMaterial, maoDeObra, frete, extras, extrasLista, custoTotal, multiplicador: mult,
-    precoBruto, desconto, precoFinal, lucro: precoFinal - custoTotal,
+    precoBruto, desconto, precoFinal, valorCalculado, valorFechado: fechado > 0 && pecas.length > 0, lucro: precoFinal - custoTotal,
     custoPorPeca, precoPorPeca, avisos: [...new Set(avisos)],
   };
 }
