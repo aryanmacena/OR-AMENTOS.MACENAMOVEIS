@@ -3,7 +3,7 @@ import * as db from "./db.js";
 import {
   TIPOS_MOVEL, ESTRUTURAS, ALTURAS_DOBRADICA, MODELOS_DOBRADICA, TIPOS_CORREDICA, ACABAMENTOS, CORES_LED, TIPOS_PISTAO,
   GAVETAS, STATUS, PRECOS_PADRAO, normalizarPrecos, novaPeca, normalizarPeca, levantamentoPeca, descricaoTecnica,
-  totalPortas, totalGavetas, dimensoesPortas, moeda, num, nomeItem, nomePistao, nomeCorredica, nomeLed,
+  totalPortas, totalGavetas, dimensoesPortas, moeda, num, nomeItem, nomePistao, nomeCorredica, nomeLed, precoColaKg, precoParafusoCento, PRECO_MEDIO,
 } from "./calc.js";
 import { Quadro, paraImagem } from "./esboco.js";
 import { abrirPdf, abrirWhatsApp, condicoesDoOrcamento, calcularDoOrcamento, pagamento } from "./pdf.js";
@@ -444,7 +444,7 @@ function resumoHtml() {
     ["Ferragens e puxadores", r.custoFerragens],
     ["LED (fitas e fontes)", r.custoLed],
     ["Terceirizados (vidro, espelho, metalon)", r.custoTerceirizados],
-    ["Parafusos e cola (média)", r.custoConsumiveis || 0],
+    [S.precos.consumiveisModo === "fechado" ? "Parafusos e cola (valor fechado)" : "Parafusos e cola (média)", r.custoConsumiveis || 0],
     ["Outros itens", r.custoOutros],
   ];
   return `<div class="resumo">
@@ -728,10 +728,14 @@ function telaMateriais() {
   </div></div>
 
   <div class="card"><h2 class="sec">Parafusos e cola</h2>
-    <p class="muted" style="margin:0 0 8px">O app soma sozinho a média de parafusos e cola de cada móvel. Ajuste o consumo se a sua média for outra.</p>
-    <div class="grid g3">
-      ${inp("Parafusos (R$ por 100 un.)", "parafusoCento")}
-      ${inp("Cola (R$ por kg)", "colaKg")}
+    ${sel("Como calcular", "consumiveisModo", [["media", "Pela média de cada móvel"], ["fechado", "Valor fechado por orçamento"]], { rr: true })}
+    ${S.ed.consumiveisModo === "fechado" ? `<div class="grid g2 mt">${inp("Valor fechado de parafusos e cola (R$ por orçamento)", "consumiveisValorFechado", { small: "dividido entre os móveis pelo tamanho de cada um" })}</div>
+    <p class="muted" style="margin:10px 0 0">Os campos abaixo ficam guardados para quando quiser voltar à média.</p>` : `<p class="muted" style="margin:8px 0">O app soma sozinho a média de parafusos e cola de cada móvel. Ajuste o consumo se a sua média for outra.</p>`}
+    <div class="grid g3 mt">
+      ${inp("Parafusos (R$ por 100 un.)", "parafusoCento", { small: `vazio = média R$ ${PRECO_MEDIO.parafusoCento}` })}
+      ${inp("Cola: preço do latão (R$)", "colaLatao")}
+      ${inp("Cola: quantos kg tem o latão", "colaLataoKg")}
+      ${inp("Ou cola por kg (R$)", "colaKg", { small: `se tudo vazio = média R$ ${PRECO_MEDIO.colaKg}/kg` })}
       ${inp("Cola por m² de chapa (gramas)", "consumoColaM2")}
     </div>
     <p class="muted" style="margin:12px 0 6px"><b>Parafusos por móvel</b> (média)</p>
@@ -1460,8 +1464,9 @@ function telaProjeto() {
     ${lev.puxadorMetros ? `<tr><td>Puxador perfil</td><td class="r">${num(Math.round(lev.puxadorMetros * 10) / 10)} m</td><td></td></tr>` : ""}
     ${(r.led || []).map((f) => `<tr><td>${esc(f.nome)}</td><td class="r">${num(f.metros)} m · ${f.rolos} rolo(s)</td><td class="r">${moeda(f.custo)}</td></tr>`).join("")}
     ${lev.fontes ? `<tr><td>Fontes de LED</td><td class="r">${lev.fontes} un.</td><td></td></tr>` : ""}
-    ${lev.parafusos ? `<tr><td>Parafusos (média)</td><td class="r">${lev.parafusos} un.</td><td class="r">${moeda((lev.parafusos / 100) * (+S.precos.parafusoCento || 0))}</td></tr>` : ""}
-    ${lev.colaKg ? `<tr><td>Cola (média)</td><td class="r">${num(Math.round(lev.colaKg * 100) / 100)} kg</td><td class="r">${moeda(lev.colaKg * (+S.precos.colaKg || 0))}</td></tr>` : ""}
+    ${lev.parafusos ? `<tr><td>Parafusos (média)</td><td class="r">${lev.parafusos} un.</td><td class="r">${S.precos.consumiveisModo === "fechado" ? "" : moeda((lev.parafusos / 100) * precoParafusoCento(S.precos))}</td></tr>` : ""}
+    ${lev.colaKg ? `<tr><td>Cola (média)</td><td class="r">${num(Math.round(lev.colaKg * 100) / 100)} kg</td><td class="r">${moeda(lev.colaKg * precoColaKg(S.precos))}</td></tr>` : ""}
+    ${S.precos.consumiveisModo === "fechado" ? `<tr><td>Parafusos e cola (valor fechado)</td><td></td><td class="r">${moeda(r.custoConsumiveis || 0)}</td></tr>` : ""}
     <tr class="tot"><td>Custo de material</td><td></td><td class="r">${moeda(r.custoMaterial)}</td></tr>
     <tr class="tot"><td>Preço final</td><td></td><td class="r">${moeda(r.precoFinal)}</td></tr></table>
     <p class="muted">Mão de obra, frete, extras, desconto, PDF e WhatsApp ficam no orçamento completo.</p></div>`;
@@ -1678,7 +1683,8 @@ function vagasDaTabela(e) {
   v.push({ chave: "fitaPorMetro", nome: "Fita de borda", unidade: "metro", atual: +e.fitaPorMetro || 0 });
   v.push({ chave: "tintaM2", nome: "Pintura", unidade: "m²", atual: +e.tintaM2 || 0 });
   v.push({ chave: "parafusoCento", nome: "Parafusos para montagem (preço por 100 unidades)", unidade: "cento (100 un.)", atual: +e.parafusoCento || 0 });
-  v.push({ chave: "colaKg", nome: "Cola para montagem (PVA/branca)", unidade: "kg", atual: +e.colaKg || 0 });
+  v.push({ chave: "colaLatao", nome: "Cola para montagem (PVA/branca) — preço do latão", unidade: "latão", atual: +e.colaLatao || 0 });
+  v.push({ chave: "colaKg", nome: "Cola para montagem (PVA/branca) — por kg", unidade: "kg", atual: +e.colaKg || 0 });
   v.push({ chave: "lacaM2", nome: "Laca", unidade: "m²", atual: +e.lacaM2 || 0 });
   for (const [mod, alts] of Object.entries(e.dobradicas || {})) for (const alt of Object.keys(alts))
     v.push({ chave: `dobradicas.${mod}.${alt}`, nome: `Dobradiça ${nomeAlt[alt] || alt} ${(MODELOS_DOBRADICA[mod] || mod).toLowerCase()}`, unidade: "unidade", atual: +alts[alt] || 0 });
