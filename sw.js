@@ -1,9 +1,9 @@
 // Service worker — guarda o app no aparelho para abrir sem internet.
 // Arquivos do app: tenta a internet primeiro (para pegar atualizações) e, sem sinal, usa a cópia guardada.
-const CACHE = "macena-app-v16";
+const CACHE = "macena-app-v17";
 const APP = [
   "./", "index.html", "style.css", "app.js", "calc.js", "db.js", "pdf.js", "esboco.js", "config.js",
-  "logo-macena.png", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "logo-m.png", "favicon.png",
+  "logo-macena-pdf.png", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "logo-m.png", "favicon.png",
   "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js",
 ];
 
