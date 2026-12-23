@@ -229,8 +229,20 @@ function carregarScript(src) {
     document.head.appendChild(s);
   });
 }
+// O desenho do PDF é feito na página do app: as fontes do PDF precisam estar carregadas aqui também,
+// senão as letras saem com a fonte errada (coladas ou espaçadas demais)
+const FONTES_PDF = "https://fonts.googleapis.com/css2?family=Inter:wght@400;700&family=IBM+Plex+Sans+Condensed:wght@400;700&family=Barlow:wght@400;600&display=swap";
+async function carregarFontesPdf() {
+  if (!document.querySelector(`link[href="${FONTES_PDF}"]`)) {
+    const l = document.createElement("link"); l.rel = "stylesheet"; l.href = FONTES_PDF;
+    await new Promise((ok) => { l.onload = l.onerror = ok; document.head.appendChild(l); });
+  }
+  const lista = ["400 16px Inter", "700 16px Inter", "400 16px 'IBM Plex Sans Condensed'", "700 16px 'IBM Plex Sans Condensed'", "400 16px Barlow", "600 16px Barlow"];
+  try { await Promise.all(lista.map((f) => document.fonts.load(f, "ÁÇÕ Orçamento 0123"))); } catch {}
+}
 export async function gerarArquivoPdf(orc, precos) {
   for (const s of LIBS) await carregarScript(s);
+  await carregarFontesPdf();
   const html = montarHtmlPdf(orc, precos, { autoPrint: false, barra: false });
   const fr = document.createElement("iframe");
   fr.style.cssText = "position:fixed;left:-10000px;top:0;width:1000px;height:1400px;border:0;visibility:hidden";
