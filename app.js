@@ -6,7 +6,7 @@ import {
   totalPortas, totalGavetas, dimensoesPortas, moeda, num, nomeItem, nomePistao, nomeCorredica, nomeLed, precoColaKg, precoParafusoCento, PRECO_MEDIO,
 } from "./calc.js";
 import { Quadro, paraImagem } from "./esboco.js";
-import { abrirPdf, abrirWhatsApp, condicoesDoOrcamento, calcularDoOrcamento, pagamento } from "./pdf.js";
+import { abrirPdf, abrirWhatsApp, enviarWhatsAppComPdf, condicoesDoOrcamento, calcularDoOrcamento, pagamento } from "./pdf.js";
 
 const root = document.getElementById("root");
 const S = { user: null, precos: null, lista: [], filtro: "todos", busca: "", orc: null, peca: null, pecaIdx: -1, ia: null, ed: null, ctx: null, view: null, onChange: null };
@@ -1926,10 +1926,15 @@ const ACOES = {
   filtro(b) { S.filtro = b.dataset.v; telaLista(); },
 
   pdf() { salvarAgora(); abrirPdf(S.orc, precosDoOrc()); },
-  whats() {
+  async whats(b) {
     salvarAgora();
-    abrirWhatsApp(S.orc, precosDoOrc(), S.precos.whatsappModo || "web");
-    toast(S.orc.cliente_telefone ? "Abrindo a conversa no WhatsApp (mensagem também copiada)" : "Sem WhatsApp do cliente: escolha o contato. A mensagem foi copiada.");
+    if (b) b.disabled = true;
+    try { await enviarWhatsAppComPdf(S.orc, precosDoOrc(), S.precos.whatsappModo || "web", (t) => toast(t)); }
+    catch (e) {
+      // sem internet para gerar o PDF: manda só a mensagem
+      toast((e.message || "Não consegui gerar o PDF.") + " Abrindo só a mensagem.", true);
+      abrirWhatsApp(S.orc, precosDoOrc(), S.precos.whatsappModo || "web");
+    } finally { if (b) b.disabled = false; }
   },
   descongelar() {
     if (!confirm("Recalcular este orçamento com os preços atuais da Tabela de Materiais?")) return;

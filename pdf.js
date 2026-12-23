@@ -46,6 +46,13 @@ export function pagamento(orc, precos, total) {
   };
 }
 
+// Nome do arquivo ao salvar o PDF: "Orçamento Macena Móveis - Cliente - Nº 12"
+export function nomeArquivoPdf(orc) {
+  const limpa = (s) => String(s || "").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
+  const cliente = limpa(orc.cliente_nome) || limpa(orc.titulo) || "Cliente";
+  return `Orçamento Macena Móveis - ${cliente}${orc.numero ? ` - Nº ${orc.numero}` : ""}`;
+}
+
 // Junta as peças marcadas como "um móvel só" (mesmo juntoId) numa linha só, com o valor somado
 export function linhasDoGrupo(r, itens) {
   const out = [], porId = {};
@@ -91,7 +98,7 @@ export function montarHtmlPdf(orc, precosRaw, opts = {}) {
     .map((o) => `<div class="obs"><span class="ck">✔️</span>${negrito(o)}</div>`).join("");
 
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orçamento — ${esc(orc.cliente_nome || orc.titulo)}</title>
+<title>${esc(nomeArquivoPdf(orc))}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&family=IBM+Plex+Sans+Condensed:wght@400;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -188,9 +195,11 @@ export function abrirPdf(orc, precos) {
     <button class="btn" data-v="imprimir">⬇ Salvar PDF / Imprimir</button></div><iframe title="PDF do orçamento"></iframe>`;
   document.body.appendChild(v);
   document.body.classList.add("com-visor");
+  const tituloAntes = document.title;
+  document.title = nomeArquivoPdf(orc); // o iPhone e o computador usam este nome ao salvar o PDF
   const fr = v.querySelector("iframe");
   fr.srcdoc = html;
-  const fechar = () => { v.remove(); document.body.classList.remove("com-visor"); window.removeEventListener("popstate", aoVoltar); };
+  const fechar = () => { v.remove(); document.body.classList.remove("com-visor"); document.title = tituloAntes; window.removeEventListener("popstate", aoVoltar); };
   const aoVoltar = () => fechar();
   history.pushState({ visorPdf: true }, "", location.href);
   window.addEventListener("popstate", aoVoltar);
@@ -204,17 +213,94 @@ export function abrirPdf(orc, precos) {
   });
 }
 
+// Mensagem curta: o detalhe vai no PDF anexado
 export function mensagemWhatsApp(orc, precos) {
   const pr = normalizarPrecos(precos);
-  const r = calcularDoOrcamento(orc, pr);
-  const cond = condicoesDoOrcamento(orc, pr);
-  const pg = pagamento(orc, pr, r.precoFinal);
-  const porItem = cond.modoPdf === "item";
-  const linhas = r.grupos.map((g) => {
-    const itens = linhasDoGrupo(r, g.itens).map((l) => `• ${l.nome}${porItem && l.preco >= 0.005 ? ` — ${moeda(l.preco)}` : ""}`).join("\n");
-    return `${g.nome ? `*${g.nome}*\n` : ""}${itens}${!porItem ? `\n_Total ${g.nome || "dos itens"}: ${moeda(g.valor)}_` : ""}`;
-  }).join("\n\n");
-  return `Olá${orc.cliente_nome ? ", " + orc.cliente_nome.split(" ")[0] : ""}! Segue o orçamento da ${pr.empresa.nome}:\n\n${linhas}\n\n*Valor total: ${moeda(r.precoFinal)}*\nEntrada de ${moeda(pg.entrada)} na aprovação e ${moeda(pg.restante)} na entrega, ou em até ${cond.parcelas}x no cartão.\nPrazo de entrega: ${pg.prazo}.\nProposta válida por ${cond.validadeDias} dias.\n\nEstou enviando o PDF com os detalhes.`;
+  const nome = String(orc.cliente_nome || "").trim().split(/\s+/)[0];
+  return `Olá${nome ? ", " + nome : ""}! Segue o orçamento da ${pr.empresa.nome || "Macena Móveis Planejados"}.\n\nSegue em anexo o PDF com os detalhes.`;
+}
+
+// ---------- gera o arquivo PDF de verdade (para anexar no WhatsApp) ----------
+const LIBS = ["https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js", "https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"];
+function carregarScript(src) {
+  return new Promise((ok, erro) => {
+    if (document.querySelector(`script[src="${src}"]`)) return ok();
+    const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => erro(new Error("Não consegui carregar o gerador de PDF (precisa de internet na primeira vez)."));
+    document.head.appendChild(s);
+  });
+}
+export async function gerarArquivoPdf(orc, precos) {
+  for (const s of LIBS) await carregarScript(s);
+  const html = montarHtmlPdf(orc, precos, { autoPrint: false, barra: false });
+  const fr = document.createElement("iframe");
+  fr.style.cssText = "position:fixed;left:-10000px;top:0;width:1000px;height:1400px;border:0;visibility:hidden";
+  document.body.appendChild(fr);
+  try {
+    await new Promise((ok) => { fr.onload = ok; fr.srcdoc = html; });
+    const doc = fr.contentDocument;
+    try { await doc.fonts?.ready; } catch {}
+    await Promise.all([...doc.images].map((im) => (im.complete ? 0 : new Promise((r) => { im.onload = im.onerror = r; }))));
+    await new Promise((r) => setTimeout(r, 200));
+    const pagina = doc.querySelector(".pagina");
+    pagina.style.zoom = ""; pagina.style.margin = "0"; pagina.style.boxShadow = "none";
+    const canvas = await window.html2canvas(pagina, { scale: 2, useCORS: true, backgroundColor: "#ffffff", windowWidth: 1000 });
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF({ unit: "mm", format: "a4", compress: true });
+    const W = 210, H = 297, alturaTotal = (canvas.height * W) / canvas.width;
+    const pxPorPagina = Math.floor((canvas.width * H) / W);
+    for (let y = 0, pg = 0; y < canvas.height; y += pxPorPagina, pg++) {
+      const fatia = document.createElement("canvas");
+      fatia.width = canvas.width; fatia.height = Math.min(pxPorPagina, canvas.height - y);
+      const c = fatia.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, fatia.width, fatia.height); c.drawImage(canvas, 0, -y);
+      if (pg) pdf.addPage();
+      pdf.addImage(fatia.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, W, (fatia.height * W) / fatia.width);
+    }
+    void alturaTotal;
+    return new File([pdf.output("blob")], nomeArquivoPdf(orc) + ".pdf", { type: "application/pdf" });
+  } finally { fr.remove(); }
+}
+
+function baixarArquivo(file) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(file); a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+// Gera o PDF e mostra o botão de enviar (o iPhone só deixa compartilhar arquivo depois de um toque)
+export async function enviarWhatsAppComPdf(orc, precos, modo = "web", avisar = () => {}) {
+  avisar("Gerando o PDF...");
+  const file = await gerarArquivoPdf(orc, precos);
+  const texto = mensagemWhatsApp(orc, precos);
+  try { await navigator.clipboard?.writeText(texto); } catch {}
+  const podeCompartilhar = !!(navigator.canShare && navigator.canShare({ files: [file] }));
+  document.getElementById("envwhats")?.remove();
+  const m = document.createElement("div");
+  m.id = "envwhats"; m.className = "modal";
+  m.innerHTML = `<div class="card" style="max-width:420px"><h3 style="margin-top:0">PDF pronto ✅</h3>
+    <p style="margin:0 0 6px"><b>${file.name}</b></p>
+    <p class="muted" style="margin:0 0 14px;white-space:pre-line">${texto.replace(/</g, "&lt;")}</p>
+    ${podeCompartilhar
+      ? `<p class="muted" style="font-size:13px;margin:0 0 12px">Toque em Enviar, escolha o WhatsApp e o contato. A mensagem também foi copiada: se o WhatsApp não colocar o texto, é só colar.</p>
+         <div class="row"><button class="btn ghost" data-e="fechar">Cancelar</button><span class="sp"></span><button class="btn" data-e="enviar">📤 Enviar no WhatsApp</button></div>`
+      : `<p class="muted" style="font-size:13px;margin:0 0 12px">O PDF vai ser baixado e a conversa abre no WhatsApp com a mensagem. Depois é só arrastar o PDF baixado para a conversa (ou clicar no clipe 📎).</p>
+         <div class="row"><button class="btn ghost" data-e="fechar">Cancelar</button><span class="sp"></span><button class="btn" data-e="baixar">⬇ Baixar PDF e abrir WhatsApp</button></div>`}
+  </div>`;
+  document.body.appendChild(m);
+  return await new Promise((ok) => {
+    m.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-e]");
+      if (!b && e.target !== m) return;
+      const acao = b?.dataset.e || "fechar";
+      if (acao === "enviar") {
+        try { await navigator.share({ files: [file], text: texto, title: file.name }); }
+        catch (err) { if (err?.name !== "AbortError") { try { await navigator.share({ files: [file] }); } catch {} } }
+      } else if (acao === "baixar") {
+        baixarArquivo(file); abrirWhatsApp(orc, precos, modo);
+      }
+      m.remove(); ok(acao);
+    });
+  });
 }
 
 // Abre a conversa do cliente já com a mensagem.
