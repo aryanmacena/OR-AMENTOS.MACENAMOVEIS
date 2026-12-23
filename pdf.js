@@ -273,7 +273,9 @@ export async function enviarWhatsAppComPdf(orc, precos, modo = "web", avisar = (
   const file = await gerarArquivoPdf(orc, precos);
   const texto = mensagemWhatsApp(orc, precos);
   try { await navigator.clipboard?.writeText(texto); } catch {}
-  const podeCompartilhar = !!(navigator.canShare && navigator.canShare({ files: [file] }));
+  // Só no celular/tablet usa o "compartilhar" (no computador o compartilhar do Windows não tem o WhatsApp Web)
+  const ehCelular = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  const podeCompartilhar = ehCelular && !!(navigator.canShare && navigator.canShare({ files: [file] }));
   document.getElementById("envwhats")?.remove();
   const m = document.createElement("div");
   m.id = "envwhats"; m.className = "modal";
@@ -283,8 +285,8 @@ export async function enviarWhatsAppComPdf(orc, precos, modo = "web", avisar = (
     ${podeCompartilhar
       ? `<p class="muted" style="font-size:13px;margin:0 0 12px">Toque em Enviar, escolha o WhatsApp e o contato. A mensagem também foi copiada: se o WhatsApp não colocar o texto, é só colar.</p>
          <div class="row"><button class="btn ghost" data-e="fechar">Cancelar</button><span class="sp"></span><button class="btn" data-e="enviar">📤 Enviar no WhatsApp</button></div>`
-      : `<p class="muted" style="font-size:13px;margin:0 0 12px">O PDF vai ser baixado e a conversa abre no WhatsApp com a mensagem. Depois é só arrastar o PDF baixado para a conversa (ou clicar no clipe 📎).</p>
-         <div class="row"><button class="btn ghost" data-e="fechar">Cancelar</button><span class="sp"></span><button class="btn" data-e="baixar">⬇ Baixar PDF e abrir WhatsApp</button></div>`}
+      : `<p class="muted" style="font-size:13px;margin:0 0 12px">O PDF vai ser baixado e a conversa do cliente abre no WhatsApp Web com a mensagem. Depois é só arrastar o PDF baixado (canto da tela ou pasta Downloads) para a conversa, ou clicar no clipe 📎 e escolher o arquivo.</p>
+         <div class="row"><button class="btn ghost" data-e="fechar">Cancelar</button><span class="sp"></span><button class="btn" data-e="baixar">⬇ Baixar PDF e abrir ${modo === "app" ? "o WhatsApp" : "WhatsApp Web"}</button></div>`}
   </div>`;
   document.body.appendChild(m);
   return await new Promise((ok) => {
