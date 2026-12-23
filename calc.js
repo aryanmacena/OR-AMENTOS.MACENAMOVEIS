@@ -52,6 +52,10 @@ export const PRECOS_PADRAO = {
   ],
   // Acabamentos
   fitaPorMetro: 1.5,
+  // Parafusos e cola: preço e consumo médio por móvel
+  parafusoCento: 0, colaKg: 0,
+  consumoParafusoPainel: 6, consumoParafusoDobradica: 4, consumoParafusoCorredica: 12, consumoParafusoPuxador: 2, consumoParafusoKit: 12, consumoParafusoPistao: 4,
+  consumoColaM2: 40,
   tintaM2: 0,
   lacaM2: 0,
   // Ferragens
@@ -348,6 +352,13 @@ export function levantamentoPeca(m, precos) {
   const vidros = (m.vidros || []).reduce((s, v) => s + n(v.valor), 0);
   const metalon = n(m.metalonValor);
   const outros = (m.outros || []).reduce((s, o) => s + n(o.valor), 0);
+  // Média de parafusos e cola (valores de consumo editáveis na Tabela de Materiais)
+  const paineis = pecas.filter((p) => p.material !== "fundo").reduce((s, p) => s + n(p.qtd), 0);
+  const areaEstrutural = pecas.filter((p) => p.material !== "fundo").reduce((s, p) => s + (p.largura * p.altura * p.qtd) / 1e4, 0);
+  const parafusos = m.estrutura === "so_metalon" || m.estrutura === "valor_fixo" ? 0 : Math.ceil(
+    paineis * n(precos.consumoParafusoPainel) + dobradicas * n(precos.consumoParafusoDobradica) + corredicas * n(precos.consumoParafusoCorredica) +
+    (puxadoresUn + (puxadorMetros > 0 ? frentes : 0)) * n(precos.consumoParafusoPuxador) + kits * n(precos.consumoParafusoKit) + pistoes * n(precos.consumoParafusoPistao));
+  const colaKg = m.estrutura === "so_metalon" || m.estrutura === "valor_fixo" ? 0 : (areaEstrutural * n(precos.consumoColaM2)) / 1000;
   const custos = {
     fita: fita * n(precos.fitaPorMetro),
     acabamento: acabM2 * precoAcab,
@@ -357,17 +368,19 @@ export function levantamentoPeca(m, precos) {
     corredicas: corredicas * n(corredica?.preco),
     puxadores: puxadoresUn * n(pux?.preco) + puxadorMetros * n(pux?.preco),
     fontes: fontes * n(fonte?.preco),
+    parafusos: (parafusos / 100) * n(precos.parafusoCento),
+    cola: colaKg * n(precos.colaKg),
     vidros,
     metalon,
     outros,
   };
   const custoDireto = Object.values(custos).reduce((s, v) => s + v, 0);
-  return { pecas, area, fita, acabM2, dobradicas, pistoes, pistao, kits, kit, corredicas, corredica, pux, puxadoresUn, puxadorMetros, led, fontes, custos, custoDireto, terceirizados: vidros + metalon };
+  return { pecas, area, fita, acabM2, dobradicas, pistoes, pistao, kits, kit, corredicas, corredica, pux, puxadoresUn, puxadorMetros, led, fontes, parafusos, colaKg, custos, custoDireto, terceirizados: vidros + metalon };
 }
 
 function multiplicar(l, q) {
   const r = { ...l, area: {}, led: {}, custos: {} };
-  for (const k of ["fita", "acabM2", "dobradicas", "pistoes", "kits", "corredicas", "puxadoresUn", "puxadorMetros", "fontes", "custoDireto", "terceirizados"]) r[k] = l[k] * q;
+  for (const k of ["fita", "acabM2", "dobradicas", "pistoes", "kits", "corredicas", "puxadoresUn", "puxadorMetros", "fontes", "parafusos", "colaKg", "custoDireto", "terceirizados"]) r[k] = l[k] * q;
   for (const [k, v] of Object.entries(l.area)) r.area[k] = v * q;
   for (const [k, v] of Object.entries(l.led)) r.led[k] = v * q;
   for (const [k, v] of Object.entries(l.custos)) r.custos[k] = v * q;
@@ -467,6 +480,8 @@ export function calcularOrcamento(orc, precosRaw) {
   chapas.forEach((c) => { if (c.faltando) avisos.push("Uma peça usa uma chapa que não está mais na tabela."); else if (!c.preco) avisos.push(`${c.nome} está com preço zerado.`); });
   led.forEach((f) => { if (!f.preco) avisos.push(`${f.nome} está com preço zerado.`); });
   if (soma("fita") > 0 && !n(precos.fitaPorMetro)) avisos.push("Fita de borda está com preço zerado.");
+  if (soma("parafusos") > 0 && !n(precos.parafusoCento)) avisos.push("Parafusos estão com preço zerado (Tabela de Materiais › Parafusos e cola).");
+  if (soma("colaKg") > 0 && !n(precos.colaKg)) avisos.push("Cola está com preço zerado (Tabela de Materiais › Parafusos e cola).");
   pecas.forEach((p, i) => {
     const l = levs[i], nm = nomeItem(p);
     if (l.dobradicas && !n(precos.dobradicas?.[p.dobradicaModelo]?.[p.dobradicaAltura])) avisos.push(`Dobradiça ${ALTURAS_DOBRADICA[p.dobradicaAltura].toLowerCase()} ${MODELOS_DOBRADICA[p.dobradicaModelo].toLowerCase()} está com preço zerado.`);
@@ -486,12 +501,14 @@ export function calcularOrcamento(orc, precosRaw) {
     quantidades: {
       fita: soma("fita"), acabM2: soma("acabM2"), dobradicas: soma("dobradicas"), pistoes: soma("pistoes"), kits: soma("kits"),
       corredicas: soma("corredicas"), puxadoresUn: soma("puxadoresUn"), puxadorMetros: soma("puxadorMetros"), fontes: soma("fontes"),
+      parafusos: soma("parafusos"), colaKg: soma("colaKg"),
       ledMetros: led.reduce((s, f) => s + f.metros, 0),
     },
     custoChapas, custoLed, custoTerceirizados,
     custoAcabamentos: somaC("fita") + somaC("acabamento"),
     custoFerragens: somaC("dobradicas") + somaC("pistoes") + somaC("kits") + somaC("corredicas") + somaC("puxadores"),
     custoOutros: somaC("outros"),
+    custoConsumiveis: somaC("parafusos") + somaC("cola"),
     custoMaterial, maoDeObra, frete, extras, extrasLista, custoTotal, multiplicador: mult,
     precoBruto, desconto, precoFinal, lucro: precoFinal - custoTotal,
     custoPorPeca, precoPorPeca, avisos: [...new Set(avisos)],

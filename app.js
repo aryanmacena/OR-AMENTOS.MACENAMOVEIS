@@ -435,6 +435,8 @@ function resumoHtml() {
     q.puxadorMetros ? [`${num(q.puxadorMetros, 1)} m`, "puxador perfil"] : null,
     ...r.led.map((f) => [`${f.rolos || num(f.metros, 1) + " m"} ${f.rolos ? "rolo(s)" : ""}`, f.nome]),
     q.fontes ? [q.fontes, "fonte(s) LED"] : null,
+    q.parafusos ? [q.parafusos, "parafusos"] : null,
+    q.colaKg ? [`${num(Math.round(q.colaKg * 100) / 100)} kg`, "cola"] : null,
   ].filter(Boolean);
   const linhas = [
     ...r.chapas.map((c) => [`${c.nome} — ${c.qtd} chapa(s) (${num(c.area)} m²)`, c.custo]),
@@ -442,6 +444,7 @@ function resumoHtml() {
     ["Ferragens e puxadores", r.custoFerragens],
     ["LED (fitas e fontes)", r.custoLed],
     ["Terceirizados (vidro, espelho, metalon)", r.custoTerceirizados],
+    ["Parafusos e cola (média)", r.custoConsumiveis || 0],
     ["Outros itens", r.custoOutros],
   ];
   return `<div class="resumo">
@@ -723,6 +726,23 @@ function telaMateriais() {
     ${inp("Pintura (R$/m²)", "tintaM2")}
     ${inp("Laqueamento (R$/m²)", "lacaM2")}
   </div></div>
+
+  <div class="card"><h2 class="sec">Parafusos e cola</h2>
+    <p class="muted" style="margin:0 0 8px">O app soma sozinho a média de parafusos e cola de cada móvel. Ajuste o consumo se a sua média for outra.</p>
+    <div class="grid g3">
+      ${inp("Parafusos (R$ por 100 un.)", "parafusoCento")}
+      ${inp("Cola (R$ por kg)", "colaKg")}
+      ${inp("Cola por m² de chapa (gramas)", "consumoColaM2")}
+    </div>
+    <p class="muted" style="margin:12px 0 6px"><b>Parafusos por móvel</b> (média)</p>
+    <div class="grid g3">
+      ${inp("Por peça de MDF (lateral, base, prateleira...)", "consumoParafusoPainel")}
+      ${inp("Por dobradiça", "consumoParafusoDobradica")}
+      ${inp("Por par de corrediça", "consumoParafusoCorredica")}
+      ${inp("Por puxador", "consumoParafusoPuxador")}
+      ${inp("Por kit de correr", "consumoParafusoKit")}
+      ${inp("Por pistão", "consumoParafusoPistao")}
+    </div></div>
 
   <div class="card"><h2 class="sec">Ferragens</h2>
     <p class="muted" style="margin:0 0 8px"><b>Dobradiças</b> (R$ por unidade)</p>
@@ -1440,6 +1460,8 @@ function telaProjeto() {
     ${lev.puxadorMetros ? `<tr><td>Puxador perfil</td><td class="r">${num(Math.round(lev.puxadorMetros * 10) / 10)} m</td><td></td></tr>` : ""}
     ${(r.led || []).map((f) => `<tr><td>${esc(f.nome)}</td><td class="r">${num(f.metros)} m · ${f.rolos} rolo(s)</td><td class="r">${moeda(f.custo)}</td></tr>`).join("")}
     ${lev.fontes ? `<tr><td>Fontes de LED</td><td class="r">${lev.fontes} un.</td><td></td></tr>` : ""}
+    ${lev.parafusos ? `<tr><td>Parafusos (média)</td><td class="r">${lev.parafusos} un.</td><td class="r">${moeda((lev.parafusos / 100) * (+S.precos.parafusoCento || 0))}</td></tr>` : ""}
+    ${lev.colaKg ? `<tr><td>Cola (média)</td><td class="r">${num(Math.round(lev.colaKg * 100) / 100)} kg</td><td class="r">${moeda(lev.colaKg * (+S.precos.colaKg || 0))}</td></tr>` : ""}
     <tr class="tot"><td>Custo de material</td><td></td><td class="r">${moeda(r.custoMaterial)}</td></tr>
     <tr class="tot"><td>Preço final</td><td></td><td class="r">${moeda(r.precoFinal)}</td></tr></table>
     <p class="muted">Mão de obra, frete, extras, desconto, PDF e WhatsApp ficam no orçamento completo.</p></div>`;
@@ -1655,6 +1677,8 @@ function vagasDaTabela(e) {
   e.chapas.forEach((c) => v.push({ chave: `chapas.${c.id}.preco`, nome: `${c.nome} (${c.tipo === "fundo" ? "fundo" : "estrutural"}, ${c.largura}×${c.altura})`, unidade: "chapa", atual: +c.preco || 0 }));
   v.push({ chave: "fitaPorMetro", nome: "Fita de borda", unidade: "metro", atual: +e.fitaPorMetro || 0 });
   v.push({ chave: "tintaM2", nome: "Pintura", unidade: "m²", atual: +e.tintaM2 || 0 });
+  v.push({ chave: "parafusoCento", nome: "Parafusos para montagem (preço por 100 unidades)", unidade: "cento (100 un.)", atual: +e.parafusoCento || 0 });
+  v.push({ chave: "colaKg", nome: "Cola para montagem (PVA/branca)", unidade: "kg", atual: +e.colaKg || 0 });
   v.push({ chave: "lacaM2", nome: "Laca", unidade: "m²", atual: +e.lacaM2 || 0 });
   for (const [mod, alts] of Object.entries(e.dobradicas || {})) for (const alt of Object.keys(alts))
     v.push({ chave: `dobradicas.${mod}.${alt}`, nome: `Dobradiça ${nomeAlt[alt] || alt} ${(MODELOS_DOBRADICA[mod] || mod).toLowerCase()}`, unidade: "unidade", atual: +alts[alt] || 0 });

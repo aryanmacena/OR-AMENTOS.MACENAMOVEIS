@@ -342,3 +342,37 @@ button.back { border: 0; background: none; padding: 0; cursor: pointer; font-fam
   .notal { grid-template-columns: auto 1fr; }
   .notal .notadest, .notal .notaval { grid-column: 2; align-items: flex-start; }
 }
+
+/* ---------- Celular: mais fácil de mexer ---------- */
+html { -webkit-text-size-adjust: 100%; }
+body { touch-action: manipulation; -webkit-tap-highlight-color: rgba(192, 82, 26, .12); }
+@media (max-width: 820px) {
+  /* 16px evita o iPhone dar zoom sozinho quando toca num campo */
+  input, select, textarea, .in, select.in, textarea.in, .valedit input { font-size: 16px !important; }
+  .topbar { padding-top: calc(10px + env(safe-area-inset-top)); }
+  .main { padding: 14px 12px calc(140px + env(safe-area-inset-bottom)); }
+  .savebar { bottom: calc(58px + env(safe-area-inset-bottom)); flex-wrap: wrap; padding: 10px 0; }
+  .savebar > span { flex: 1 1 100%; font-size: 13px; }
+  .savebar .btn { flex: 1 1 auto; min-height: 46px; }
+  .head { margin-bottom: 14px; }
+  .head h1 { font-size: 22px; }
+  .head > .row, .head > div:last-child:not(:first-child) { width: 100%; }
+  .head > .row .btn, .head > div:last-child:not(:first-child) > .btn { flex: 1 1 auto; }
+  .btn { min-height: 44px; }
+  .btn.sm { min-height: 40px; padding: 8px 12px; }
+  .chip { padding: 9px 14px; font-size: 14px; }
+  .chip.pgchip { padding: 5px 10px; font-size: 12px; }
+  input[type=checkbox], input[type=radio] { width: 22px; height: 22px; flex-shrink: 0; }
+  .card { padding: 14px; border-radius: 12px; }
+  .grid > label:has(select), .grid > label:has(textarea), .grid > label:has(input[type=text]), .grid > label:has(input[type=tel]), .grid > label:has(input[type=email]) { grid-column: 1 / -1; }
+  table.t { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .bottomnav a { padding: 8px 2px 9px; min-height: 54px; }
+  .modal .box, .modal > div { max-height: 85vh; overflow: auto; }
+  .tabs { position: sticky; top: calc(50px + env(safe-area-inset-top)); background: var(--bg); z-index: 6; margin-left: -12px; margin-right: -12px; padding: 0 12px; }
+  .tabs button { padding: 12px 12px; }
+}
+@media (max-width: 480px) {
+  .g3, .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .g2:not(.pares) { grid-template-columns: 1fr; }
+  .span2 { grid-column: 1 / -1; }
+}
